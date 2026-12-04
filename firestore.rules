@@ -1,0 +1,1385 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRole(r) {
+      return r in ['founder', 'facilitator', 'mentor', 'operations', 'finance', 'ceo', 'admin'];
+    }
+
+    function isValidScopeType(s) {
+      return s in ['venture', 'programme', 'portfolio'];
+    }
+
+    function isPrimaryAdminEmail() {
+      return isVerified() && (
+        request.auth.token.email == 'thiyagarajanpraveen@gmail.com'
+      );
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'thiyagarajanpraveen@gmail.com'
+      );
+    }
+
+    function roleAssignmentIdForCaller() {
+      return 'ra_' + request.auth.token.email.lower().replace('[^a-z0-9]', '_');
+    }
+
+    function hasActiveStaffRole(allowedRoles) {
+      return isVerified()
+        && request.auth.token.email is string
+        && request.auth.token.email.size() <= 120
+        && exists(/databases/$(database)/documents/roleAssignments/$(roleAssignmentIdForCaller()))
+        && get(/databases/$(database)/documents/roleAssignments/$(roleAssignmentIdForCaller())).data.email == request.auth.token.email.lower()
+        && get(/databases/$(database)/documents/roleAssignments/$(roleAssignmentIdForCaller())).data.status == 'active'
+        && get(/databases/$(database)/documents/roleAssignments/$(roleAssignmentIdForCaller())).data.role in allowedRoles;
+    }
+
+    function callerStaffProgrammeId() {
+      return get(/databases/$(database)/documents/roleAssignments/$(roleAssignmentIdForCaller())).data.programmeId;
+    }
+
+    match /test/{docId} {
+      allow get: if isValidId(docId);
+      allow list, write: if false;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && request.auth.uid == adminId;
+      allow list, write: if false;
+    }
+
+    function isValidUserPublic(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'role', 'activeFounderId', 'activeVentureId', 'createdAt', 'updatedAt'])
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && (!data.keys().hasAny(['photoURL']) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.role == 'founder'
+        && (!data.keys().hasAny(['activeFounderId']) || (data.activeFounderId is string && data.activeFounderId.size() <= 128))
+        && (!data.keys().hasAny(['activeVentureId']) || (data.activeVentureId is string && data.activeVentureId.size() <= 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'phone', 'updatedAt'])
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && (!data.keys().hasAny(['phone']) || (data.phone is string && data.phone.size() <= 40))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFounder(data) {
+      return data.keys().hasAll(['id', 'userId', 'name', 'questLevelIndex', 'questLevelName', 'questXp', 'streakDays', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'name', 'headline', 'questLevelIndex', 'questLevelName', 'questXp', 'streakDays', 'activeVentureId', 'programmeId', 'cohortId', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.userId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && (!data.keys().hasAny(['headline']) || (data.headline is string && data.headline.size() <= 160))
+        && data.questLevelIndex is int && data.questLevelIndex >= 1 && data.questLevelIndex <= 5
+        && data.questLevelName in ['Problem Explorer', 'Validation Hunter', 'Product Builder', 'Market Challenger', 'Launch Captain']
+        && data.questXp is int && data.questXp >= 0 && data.questXp <= 1000000
+        && data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 10000
+        && (!data.keys().hasAny(['activeVentureId']) || (data.activeVentureId is string && data.activeVentureId.size() <= 128))
+        && (!data.keys().hasAny(['programmeId']) || (data.programmeId is string && data.programmeId.size() <= 128))
+        && (!data.keys().hasAny(['cohortId']) || (data.cohortId is string && data.cohortId.size() <= 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVentureShape(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'tagline', 'industry', 'stageIndex', 'stageName', 'stageGateStatus', 'customerDiscoveryCount', 'productProgressPct', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'name', 'tagline', 'industry', 'problemStatement', 'stageIndex', 'stageName', 'stageGateStatus', 'customerDiscoveryCount', 'productProgressPct', 'businessSummary', 'organisationId', 'programmeId', 'founderName', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.tagline is string && data.tagline.size() >= 1 && data.tagline.size() <= 200
+        && data.industry is string && data.industry.size() >= 1 && data.industry.size() <= 80
+        && (!data.keys().hasAny(['problemStatement']) || (data.problemStatement is string && data.problemStatement.size() <= 600))
+        && data.stageIndex is int && data.stageIndex >= 1 && data.stageIndex <= 6
+        && data.stageName in ['Idea & Discovery', 'Seed Stage', 'Series A / Early Growth', 'Series B / Expansion', 'Series C and Beyond', 'IPO Readiness and Public Listing']
+        && data.stageGateStatus in ['active', 'pending_review']
+        && data.customerDiscoveryCount is int && data.customerDiscoveryCount >= 0 && data.customerDiscoveryCount <= 100000
+        && data.productProgressPct is int && data.productProgressPct >= 0 && data.productProgressPct <= 100
+        && (!data.keys().hasAny(['businessSummary']) || (data.businessSummary is string && data.businessSummary.size() <= 300))
+        && (!data.keys().hasAny(['organisationId']) || (data.organisationId is string && data.organisationId.size() <= 128))
+        && (!data.keys().hasAny(['programmeId']) || (data.programmeId is string && data.programmeId.size() <= 128))
+        && (!data.keys().hasAny(['founderName']) || (data.founderName is string && data.founderName.size() <= 100))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVenture(data) {
+      return isValidVentureShape(data) && data.ownerId == request.auth.uid;
+    }
+
+    function isValidVentureMembership(data) {
+      return data.keys().hasAll(['id', 'ventureId', 'userId', 'founderId', 'role', 'status', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ventureId', 'userId', 'founderId', 'memberName', 'role', 'status', 'createdAt'])
+        && isValidId(data.id) && isValidId(data.ventureId) && isValidId(data.founderId)
+        && data.userId == request.auth.uid
+        && (!data.keys().hasAny(['memberName']) || (data.memberName is string && data.memberName.size() <= 100))
+        && data.role in ['lead_founder', 'cofounder', 'advisor']
+        && data.status in ['active', 'revoked']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMilestoneShape(data) {
+      return data.keys().hasAll(['id', 'ventureId', 'userId', 'stageIndex', 'title', 'category', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ventureId', 'userId', 'stageIndex', 'title', 'category', 'status', 'evidenceRequired', 'createdAt', 'updatedAt'])
+        && isValidId(data.id) && isValidId(data.ventureId) && isValidId(data.userId)
+        && data.stageIndex is int && data.stageIndex >= 1 && data.stageIndex <= 6
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.category in ['customer_discovery', 'product', 'business']
+        && data.status in ['pending', 'in_progress', 'completed']
+        && (!data.keys().hasAny(['evidenceRequired']) || (data.evidenceRequired is string && data.evidenceRequired.size() <= 240))
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidMilestone(data) {
+      return isValidMilestoneShape(data) && data.userId == request.auth.uid;
+    }
+
+    function isValidMission(data) {
+      return data.keys().hasAll(['id', 'userId', 'founderId', 'ventureId', 'title', 'xpReward', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'founderId', 'ventureId', 'title', 'description', 'xpReward', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.id) && isValidId(data.founderId) && isValidId(data.ventureId)
+        && data.userId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && (!data.keys().hasAny(['description']) || (data.description is string && data.description.size() <= 320))
+        && data.xpReward is int && data.xpReward >= 0 && data.xpReward <= 5000
+        && data.status in ['active', 'completed']
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidTaskShape(data) {
+      return data.keys().hasAll(['id', 'ventureId', 'userId', 'title', 'category', 'status', 'source', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ventureId', 'ventureOwnerId', 'userId', 'title', 'category', 'status', 'source', 'actorRole', 'actorName', 'conversationId', 'createdAt', 'updatedAt'])
+        && isValidId(data.id) && isValidId(data.ventureId) && isValidId(data.userId)
+        && (!data.keys().hasAny(['ventureOwnerId']) || isValidId(data.ventureOwnerId))
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.category in ['customer_discovery', 'product', 'business', 'operations']
+        && data.status in ['todo', 'in_progress', 'done', 'reverted']
+        && data.source in ['founder', 'ai_companion', 'mentor', 'facilitator', 'operations', 'ceo']
+        && (!data.keys().hasAny(['actorRole']) || isValidRole(data.actorRole))
+        && (!data.keys().hasAny(['actorName']) || (data.actorName is string && data.actorName.size() <= 100))
+        && (!data.keys().hasAny(['conversationId']) || (data.conversationId is string && data.conversationId.size() <= 128))
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidTask(data) {
+      return isValidTaskShape(data) && data.userId == request.auth.uid;
+    }
+
+    function isValidConversation(data) {
+      return data.keys().hasAll(['id', 'ventureId', 'userId', 'title', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'conversationId', 'ventureId', 'activeVentureId', 'userId', 'role', 'organisationId', 'programmeId', 'scopeType', 'title', 'createdAt', 'updatedAt'])
+        && isValidId(data.id) && isValidId(data.ventureId)
+        && (!data.keys().hasAny(['conversationId']) || isValidId(data.conversationId))
+        && data.userId == request.auth.uid
+        && (!data.keys().hasAny(['activeVentureId']) || (data.activeVentureId is string && data.activeVentureId.size() <= 128))
+        && (!data.keys().hasAny(['role']) || isValidRole(data.role))
+        && (!data.keys().hasAny(['organisationId']) || (data.organisationId is string && data.organisationId.size() <= 128))
+        && (!data.keys().hasAny(['programmeId']) || (data.programmeId is string && data.programmeId.size() <= 128))
+        && (!data.keys().hasAny(['scopeType']) || isValidScopeType(data.scopeType))
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidCheckIn(data) {
+      return data.keys().hasAll(['id', 'ventureId', 'founderId', 'userId', 'rawInput', 'inputMode', 'aiSummary', 'nextBestAction', 'xpAwarded', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ventureId', 'founderId', 'userId', 'conversationId', 'actorRole', 'actorName', 'sourceChannel', 'scopeType', 'targetVentureName', 'rawInput', 'inputMode', 'aiSummary', 'assistantReply', 'nextBestAction', 'xpAwarded', 'attachmentName', 'attachmentKind', 'createdAt'])
+        && isValidId(data.id) && isValidId(data.ventureId) && isValidId(data.founderId)
+        && data.userId == request.auth.uid
+        && (!data.keys().hasAny(['conversationId']) || (data.conversationId is string && data.conversationId.size() <= 128))
+        && (!data.keys().hasAny(['actorRole']) || isValidRole(data.actorRole))
+        && (!data.keys().hasAny(['actorName']) || (data.actorName is string && data.actorName.size() <= 100))
+        && (!data.keys().hasAny(['sourceChannel']) || data.sourceChannel in ['founder_chat', 'facilitator_chat', 'coordinator_chat', 'ceo_chat', 'mentor_workspace'])
+        && (!data.keys().hasAny(['scopeType']) || isValidScopeType(data.scopeType))
+        && (!data.keys().hasAny(['targetVentureName']) || (data.targetVentureName is string && data.targetVentureName.size() <= 120))
+        && data.rawInput is string && data.rawInput.size() >= 1 && data.rawInput.size() <= 2000
+        && data.inputMode in ['text', 'voice', 'image', 'multimodal']
+        && data.aiSummary is string && data.aiSummary.size() <= 1000
+        && (!data.keys().hasAny(['assistantReply']) || (data.assistantReply is string && data.assistantReply.size() <= 1500))
+        && data.nextBestAction is string && data.nextBestAction.size() <= 300
+        && data.xpAwarded is int && data.xpAwarded >= 0 && data.xpAwarded <= 1000
+        && (!data.keys().hasAny(['attachmentName']) || (data.attachmentName is string && data.attachmentName.size() <= 140))
+        && (!data.keys().hasAny(['attachmentKind']) || data.attachmentKind in ['image', 'pdf', 'spreadsheet', 'video'])
+        && data.createdAt is timestamp;
+    }
+
+    function isValidActivityShape(data) {
+      return data.keys().hasAll(['id', 'ventureId', 'userId', 'title', 'category', 'source', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ventureId', 'userId', 'checkInId', 'conversationId', 'title', 'outcome', 'category', 'source', 'actorRole', 'actorName', 'sourceChannel', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.id) && isValidId(data.ventureId) && isValidId(data.userId)
+        && (!data.keys().hasAny(['checkInId']) || (data.checkInId is string && data.checkInId.size() <= 128))
+        && (!data.keys().hasAny(['conversationId']) || (data.conversationId is string && data.conversationId.size() <= 128))
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && (!data.keys().hasAny(['outcome']) || (data.outcome is string && data.outcome.size() <= 400))
+        && data.category in ['customer_discovery', 'product', 'business', 'mentorship']
+        && data.source in ['founder', 'ai_companion', 'facilitator', 'mentor', 'operations', 'ceo']
+        && (!data.keys().hasAny(['actorRole']) || isValidRole(data.actorRole))
+        && (!data.keys().hasAny(['actorName']) || (data.actorName is string && data.actorName.size() <= 100))
+        && (!data.keys().hasAny(['sourceChannel']) || data.sourceChannel in ['founder_chat', 'facilitator_chat', 'coordinator_chat', 'ceo_chat', 'mentor_workspace'])
+        && data.status in ['recorded', 'corrected', 'reverted']
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidActivity(data) {
+      return isValidActivityShape(data) && data.userId == request.auth.uid;
+    }
+
+    function isValidEvidenceShape(data) {
+      return data.keys().hasAll(['id', 'ventureId', 'userId', 'title', 'verificationStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ventureId', 'userId', 'activityId', 'title', 'summary', 'verificationStatus', 'createdAt', 'updatedAt'])
+        && isValidId(data.id) && isValidId(data.ventureId) && isValidId(data.userId)
+        && (!data.keys().hasAny(['activityId']) || (data.activityId is string && data.activityId.size() <= 128))
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && (!data.keys().hasAny(['summary']) || (data.summary is string && data.summary.size() <= 500))
+        && data.verificationStatus in ['pending_verification', 'verified', 'needs_revision']
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidEvidence(data) {
+      return isValidEvidenceShape(data) && data.userId == request.auth.uid;
+    }
+
+    function isValidMentorAssignment(data) {
+      return data.keys().hasAll(['id', 'ventureId', 'userId', 'mentorId', 'status', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ventureId', 'userId', 'mentorId', 'status', 'createdAt'])
+        && isValidId(data.id) && isValidId(data.ventureId) && isValidId(data.mentorId)
+        && data.userId == request.auth.uid
+        && data.status in ['active', 'completed']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMentorshipSessionShape(data) {
+      return data.keys().hasAll(['id', 'ventureId', 'userId', 'mentorId', 'topic', 'status', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ventureId', 'userId', 'mentorId', 'topic', 'status', 'createdAt'])
+        && isValidId(data.id) && isValidId(data.ventureId) && isValidId(data.mentorId) && isValidId(data.userId)
+        && data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 160
+        && data.status in ['scheduled', 'completed', 'cancelled']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMentorshipSession(data) {
+      return isValidMentorshipSessionShape(data) && data.userId == request.auth.uid;
+    }
+
+    function isValidFeedback(data) {
+      return data.keys().hasAll(['id', 'ventureId', 'userId', 'sessionId', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ventureId', 'userId', 'sessionId', 'mentorName', 'summary', 'createdAt'])
+        && isValidId(data.id) && isValidId(data.ventureId) && isValidId(data.sessionId)
+        && data.userId == request.auth.uid
+        && (!data.keys().hasAny(['mentorName']) || (data.mentorName is string && data.mentorName.size() <= 100))
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 800
+        && data.createdAt is timestamp;
+    }
+
+    function isValidExpenseShape(data) {
+      return data.keys().hasAll(['id', 'ventureId', 'userId', 'title', 'amountCents', 'approvalStatus', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ventureId', 'userId', 'title', 'amountCents', 'approvalStatus', 'createdAt'])
+        && isValidId(data.id) && isValidId(data.ventureId) && isValidId(data.userId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.amountCents is int && data.amountCents >= 0 && data.amountCents <= 1000000000
+        && data.approvalStatus in ['pending_human_approval', 'approved', 'rejected']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidExpense(data) {
+      return isValidExpenseShape(data) && data.userId == request.auth.uid;
+    }
+
+    function isValidInvoiceShape(data) {
+      return data.keys().hasAll(['id', 'ventureId', 'userId', 'title', 'amountCents', 'approvalStatus', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ventureId', 'userId', 'title', 'amountCents', 'approvalStatus', 'createdAt'])
+        && isValidId(data.id) && isValidId(data.ventureId) && isValidId(data.userId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.amountCents is int && data.amountCents >= 0 && data.amountCents <= 1000000000
+        && data.approvalStatus in ['pending_human_approval', 'approved', 'rejected']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidInvoice(data) {
+      return isValidInvoiceShape(data) && data.userId == request.auth.uid;
+    }
+
+    function isValidReportShape(data) {
+      return data.keys().hasAll(['id', 'ventureId', 'userId', 'title', 'approvalStatus', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ventureId', 'userId', 'title', 'summary', 'approvalStatus', 'createdAt'])
+        && isValidId(data.id) && isValidId(data.ventureId) && isValidId(data.userId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && (!data.keys().hasAny(['summary']) || (data.summary is string && data.summary.size() <= 4000))
+        && data.approvalStatus in ['draft', 'pending_human_approval', 'published']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidReport(data) {
+      return isValidReportShape(data) && data.userId == request.auth.uid;
+    }
+
+    function isValidXPTransaction(data) {
+      return data.keys().hasAll(['id', 'founderId', 'userId', 'amount', 'reason', 'source', 'createdAt'])
+        && data.keys().hasOnly(['id', 'founderId', 'userId', 'amount', 'reason', 'source', 'createdAt'])
+        && isValidId(data.id) && isValidId(data.founderId)
+        && data.userId == request.auth.uid
+        && data.amount is int && data.amount >= 0 && data.amount <= 5000
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 200
+        && data.source in ['check_in', 'mission', 'achievement']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAchievement(data) {
+      return data.keys().hasAll(['id', 'founderId', 'userId', 'code', 'title', 'unlockedAt'])
+        && data.keys().hasOnly(['id', 'founderId', 'userId', 'code', 'title', 'unlockedAt'])
+        && isValidId(data.id) && isValidId(data.founderId)
+        && data.userId == request.auth.uid
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 64
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
+        && data.unlockedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['id', 'userId', 'title', 'read', 'createdAt'])
+        && data.keys().hasOnly(['id', 'userId', 'title', 'body', 'read', 'createdAt'])
+        && isValidId(data.id)
+        && data.userId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && (!data.keys().hasAny(['body']) || (data.body is string && data.body.size() <= 320))
+        && data.read is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'ventureId', 'userId', 'source', 'actionType', 'targetCollection', 'targetId', 'summary', 'status', 'reversible', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ventureId', 'userId', 'source', 'actorRole', 'actorName', 'sourceChannel', 'conversationId', 'actionType', 'targetCollection', 'targetId', 'summary', 'status', 'reversible', 'createdAt', 'updatedAt'])
+        && isValidId(data.id) && isValidId(data.ventureId) && isValidId(data.targetId)
+        && data.userId == request.auth.uid
+        && data.source in ['ai_companion', 'founder', 'human_reviewer', 'system', 'facilitator', 'mentor', 'operations', 'ceo']
+        && (!data.keys().hasAny(['actorRole']) || isValidRole(data.actorRole))
+        && (!data.keys().hasAny(['actorName']) || (data.actorName is string && data.actorName.size() <= 100))
+        && (!data.keys().hasAny(['sourceChannel']) || data.sourceChannel in ['founder_chat', 'facilitator_chat', 'coordinator_chat', 'ceo_chat', 'mentor_workspace', 'venture_workspace'])
+        && (!data.keys().hasAny(['conversationId']) || (data.conversationId is string && data.conversationId.size() <= 128))
+        && data.actionType is string && data.actionType.size() >= 1 && data.actionType.size() <= 80
+        && data.targetCollection is string && data.targetCollection.size() >= 1 && data.targetCollection.size() <= 64
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 320
+        && data.status in ['executed', 'pending_human_approval', 'approved', 'rejected', 'reverted', 'corrected']
+        && data.reversible is bool
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidGeneratedAction(data) {
+      return data.keys().hasAll(['id', 'userId', 'conversationId', 'actorUserId', 'actorRole', 'actionType', 'actionSummary', 'sourceMessageId', 'executionStatus', 'approvalStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'actionId', 'userId', 'conversationId', 'actorUserId', 'actorRole', 'ventureId', 'programmeId', 'actionType', 'actionPayloadSummary', 'actionSummary', 'sourceMessageId', 'executionStatus', 'approvalStatus', 'createdAt', 'updatedAt'])
+        && isValidId(data.id) && isValidId(data.conversationId) && isValidId(data.sourceMessageId)
+        && (!data.keys().hasAny(['actionId']) || isValidId(data.actionId))
+        && data.userId == request.auth.uid
+        && data.actorUserId == request.auth.uid
+        && isValidRole(data.actorRole)
+        && (!data.keys().hasAny(['ventureId']) || (data.ventureId is string && data.ventureId.size() <= 128))
+        && (!data.keys().hasAny(['programmeId']) || (data.programmeId is string && data.programmeId.size() <= 128))
+        && data.actionType is string && data.actionType.size() >= 1 && data.actionType.size() <= 80
+        && (!data.keys().hasAny(['actionPayloadSummary']) || (data.actionPayloadSummary is string && data.actionPayloadSummary.size() <= 500))
+        && data.actionSummary is string && data.actionSummary.size() >= 1 && data.actionSummary.size() <= 400
+        && data.executionStatus in ['executed', 'pending_human_approval', 'clarification_needed', 'blocked', 'rejected', 'reverted']
+        && data.approvalStatus in ['not_required', 'pending_human_approval', 'approved', 'rejected']
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidReminderShape(data) {
+      return data.keys().hasAll(['id', 'ventureId', 'userId', 'title', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ventureId', 'userId', 'conversationId', 'actorRole', 'actorName', 'title', 'dueLabel', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.id) && isValidId(data.ventureId) && isValidId(data.userId)
+        && (!data.keys().hasAny(['conversationId']) || (data.conversationId is string && data.conversationId.size() <= 128))
+        && (!data.keys().hasAny(['actorRole']) || isValidRole(data.actorRole))
+        && (!data.keys().hasAny(['actorName']) || (data.actorName is string && data.actorName.size() <= 100))
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && (!data.keys().hasAny(['dueLabel']) || (data.dueLabel is string && data.dueLabel.size() <= 120))
+        && data.status in ['scheduled', 'needs_date_clarification', 'completed', 'cancelled']
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidReminder(data) {
+      return isValidReminderShape(data) && data.userId == request.auth.uid;
+    }
+
+    function isValidObservation(data) {
+      return data.keys().hasAll(['id', 'ventureId', 'userId', 'actorRole', 'note', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ventureId', 'userId', 'conversationId', 'actorRole', 'actorName', 'note', 'createdAt'])
+        && isValidId(data.id) && isValidId(data.ventureId)
+        && data.userId == request.auth.uid
+        && (!data.keys().hasAny(['conversationId']) || (data.conversationId is string && data.conversationId.size() <= 128))
+        && isValidRole(data.actorRole)
+        && (!data.keys().hasAny(['actorName']) || (data.actorName is string && data.actorName.size() <= 100))
+        && data.note is string && data.note.size() >= 1 && data.note.size() <= 800
+        && data.createdAt is timestamp;
+    }
+
+    function isValidProgrammeAnnouncement(data) {
+      return data.keys().hasAll(['id', 'userId', 'programmeId', 'actorRole', 'title', 'message', 'createdAt'])
+        && data.keys().hasOnly(['id', 'userId', 'programmeId', 'actorRole', 'actorName', 'title', 'message', 'createdAt'])
+        && isValidId(data.id) && isValidId(data.programmeId)
+        && data.userId == request.auth.uid
+        && data.actorRole in ['facilitator', 'operations', 'ceo', 'admin']
+        && (!data.keys().hasAny(['actorName']) || (data.actorName is string && data.actorName.size() <= 100))
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 1000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRoleAssignment(data) {
+      return data.keys().hasAll(['id', 'email', 'assignedName', 'role', 'programmeId', 'status', 'assignedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'email', 'assignedName', 'role', 'programmeId', 'status', 'assignedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120 && data.email == data.email.lower()
+        && data.assignedName is string && data.assignedName.size() >= 1 && data.assignedName.size() <= 100
+        && data.role in ['facilitator', 'mentor', 'operations', 'finance', 'ceo', 'admin']
+        && isValidId(data.programmeId)
+        && data.status in ['active', 'revoked']
+        && isValidId(data.assignedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAttendanceRecord(data) {
+      return data.keys().hasAll(['id', 'programmeId', 'sessionTitle', 'sessionDate', 'ventureId', 'ventureName', 'status', 'recordedByUserId', 'recordedByRole', 'createdAt'])
+        && data.keys().hasOnly(['id', 'programmeId', 'sessionTitle', 'sessionDate', 'ventureId', 'ventureName', 'ventureOwnerId', 'status', 'recordedByUserId', 'recordedByRole', 'recordedByName', 'note', 'createdAt'])
+        && isValidId(data.id) && isValidId(data.programmeId) && isValidId(data.ventureId)
+        && data.recordedByUserId == request.auth.uid
+        && data.recordedByRole in ['facilitator', 'operations', 'ceo', 'admin']
+        && data.sessionTitle is string && data.sessionTitle.size() >= 1 && data.sessionTitle.size() <= 160
+        && data.sessionDate is string && data.sessionDate.size() >= 1 && data.sessionDate.size() <= 40
+        && data.ventureName is string && data.ventureName.size() >= 1 && data.ventureName.size() <= 120
+        && (!data.keys().hasAny(['ventureOwnerId']) || isValidId(data.ventureOwnerId))
+        && data.status in ['present', 'absent', 'excused']
+        && (!data.keys().hasAny(['recordedByName']) || (data.recordedByName is string && data.recordedByName.size() <= 100))
+        && (!data.keys().hasAny(['note']) || (data.note is string && data.note.size() <= 300))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidHandoffDirectiveShape(data) {
+      return data.keys().hasAll(['id', 'programmeId', 'fromUserId', 'fromRole', 'targetRole', 'title', 'detail', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'programmeId', 'ventureId', 'ventureName', 'targetVentureOwnerId', 'fromUserId', 'fromRole', 'fromName', 'targetRole', 'title', 'detail', 'status', 'conversationId', 'createdAt', 'updatedAt'])
+        && isValidId(data.id) && isValidId(data.programmeId) && isValidId(data.fromUserId)
+        && (!data.keys().hasAny(['ventureId']) || isValidId(data.ventureId))
+        && (!data.keys().hasAny(['ventureName']) || (data.ventureName is string && data.ventureName.size() <= 120))
+        && (!data.keys().hasAny(['targetVentureOwnerId']) || isValidId(data.targetVentureOwnerId))
+        && data.fromRole in ['facilitator', 'operations', 'ceo', 'admin']
+        && (!data.keys().hasAny(['fromName']) || (data.fromName is string && data.fromName.size() <= 100))
+        && data.targetRole in ['founder', 'facilitator', 'operations', 'ceo']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.detail is string && data.detail.size() >= 1 && data.detail.size() <= 600
+        && data.status in ['open', 'acknowledged', 'done']
+        && (!data.keys().hasAny(['conversationId']) || (data.conversationId is string && data.conversationId.size() <= 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHandoffDirective(data) {
+      return isValidHandoffDirectiveShape(data) && data.fromUserId == request.auth.uid;
+    }
+
+    function isValidProgrammeSettings(data) {
+      return data.keys().hasAll(['id', 'programmeId', 'ventureCentreName', 'cohortName', 'currencySymbol', 'isPublic', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'programmeId', 'ventureCentreName', 'cohortName', 'currencySymbol', 'isPublic', 'updatedBy', 'updatedAt'])
+        && isValidId(data.id) && isValidId(data.programmeId)
+        && data.ventureCentreName is string && data.ventureCentreName.size() >= 1 && data.ventureCentreName.size() <= 100
+        && data.cohortName is string && data.cohortName.size() >= 1 && data.cohortName.size() <= 100
+        && data.currencySymbol in ['₹', '$', '€', '£']
+        && data.isPublic == true
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInvitationShape(data) {
+      return data.keys().hasAll(['id', 'token', 'role', 'createdByUserId', 'createdByRole', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'token', 'role', 'ventureId', 'ventureName', 'targetEmail', 'assignedName', 'createdByUserId', 'createdByRole', 'createdByName', 'status', 'claimedByUserId', 'claimedByEmail', 'claimedAt', 'createdAt', 'updatedAt'])
+        && isValidId(data.id) && isValidId(data.token)
+        && isValidRole(data.role)
+        && (!data.keys().hasAny(['ventureId']) || (data.ventureId is string && data.ventureId.size() <= 128))
+        && (!data.keys().hasAny(['ventureName']) || (data.ventureName is string && data.ventureName.size() <= 120))
+        && (!data.keys().hasAny(['targetEmail']) || (data.targetEmail is string && data.targetEmail.size() <= 120))
+        && (!data.keys().hasAny(['assignedName']) || (data.assignedName is string && data.assignedName.size() <= 100))
+        && isValidId(data.createdByUserId)
+        && isValidRole(data.createdByRole)
+        && (!data.keys().hasAny(['createdByName']) || (data.createdByName is string && data.createdByName.size() <= 100))
+        && data.status in ['pending', 'claimed', 'revoked']
+        && (!data.keys().hasAny(['claimedByUserId']) || (data.claimedByUserId is string && data.claimedByUserId.size() <= 128))
+        && (!data.keys().hasAny(['claimedByEmail']) || (data.claimedByEmail is string && data.claimedByEmail.size() <= 120))
+        && (!data.keys().hasAny(['claimedAt']) || data.claimedAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow create: if isVerified() && isValidId(userId) && request.auth.uid == userId
+        && isValidUserPublic(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && (
+        isAdmin() || (
+          request.auth.uid == userId
+          && isValidUserPublic(incoming())
+          && incoming().uid == existing().uid
+          && incoming().role == existing().role
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'activeFounderId', 'activeVentureId', 'updatedAt'])
+        )
+      );
+      allow delete: if false;
+
+      match /private/{docId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(docId) && (request.auth.uid == userId || isAdmin());
+        allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+        allow create: if isVerified() && isValidId(userId) && isValidId(docId) && request.auth.uid == userId
+          && isValidUserPrivate(incoming())
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(userId) && isValidId(docId) && request.auth.uid == userId
+          && isValidUserPrivate(incoming())
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'updatedAt']);
+        allow delete: if false;
+      }
+    }
+
+    match /organisations/{orgId} {
+      allow get: if isSignedIn() && isValidId(orgId);
+      allow list: if isSignedIn() && resource.data.isPublic == true;
+      allow write: if isAdmin();
+    }
+    match /programmes/{programmeId} {
+      allow get: if isSignedIn() && isValidId(programmeId);
+      allow list: if isSignedIn() && resource.data.isPublic == true;
+      allow write: if isAdmin();
+    }
+    match /cohorts/{cohortId} {
+      allow get: if isSignedIn() && isValidId(cohortId);
+      allow list: if isSignedIn() && resource.data.isPublic == true;
+      allow write: if isAdmin();
+    }
+    match /teams/{teamId} {
+      allow get: if isSignedIn() && isValidId(teamId);
+      allow list: if isSignedIn() && resource.data.isPublic == true;
+      allow write: if isAdmin();
+    }
+    match /ventureStages/{stageId} {
+      allow get: if isSignedIn() && isValidId(stageId);
+      allow list: if isSignedIn() && resource.data.isPublic == true;
+      allow write: if isAdmin();
+    }
+    match /mentors/{mentorId} {
+      allow get: if isSignedIn() && isValidId(mentorId);
+      allow list: if isSignedIn() && resource.data.isPublic == true;
+      allow write: if isAdmin();
+    }
+
+    match /founders/{founderId} {
+      allow get: if isSignedIn() && isValidId(founderId) && (existing().userId == request.auth.uid || isAdmin() || hasActiveStaffRole(['facilitator', 'mentor', 'operations', 'finance', 'ceo', 'admin']));
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isVerified() && isValidId(founderId)
+        && isValidFounder(incoming())
+        && incoming().id == founderId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(founderId) && (
+        isAdmin() || (
+          existing().userId == request.auth.uid
+          && isValidFounder(incoming())
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'headline', 'questLevelIndex', 'questLevelName', 'questXp', 'streakDays', 'activeVentureId', 'updatedAt'])
+        )
+      );
+      allow delete: if false;
+    }
+
+    match /ventures/{ventureId} {
+      allow get: if isSignedIn() && isValidId(ventureId) && (existing().ownerId == request.auth.uid || isAdmin() || hasActiveStaffRole(['facilitator', 'mentor', 'operations', 'finance', 'ceo', 'admin']));
+      allow list: if isSignedIn() && (
+        resource.data.ownerId == request.auth.uid ||
+        isPrimaryAdminEmail() ||
+        (hasActiveStaffRole(['facilitator', 'mentor', 'operations', 'finance', 'ceo', 'admin']) && resource.data.programmeId == callerStaffProgrammeId())
+      );
+      allow create: if isVerified() && isValidId(ventureId)
+        && isValidVenture(incoming())
+        && incoming().id == ventureId
+        && incoming().stageGateStatus == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(ventureId) && (
+        isAdmin() || (
+          hasActiveStaffRole(['facilitator', 'ceo', 'admin'])
+          && isValidVentureShape(incoming())
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['stageIndex', 'stageName', 'stageGateStatus', 'updatedAt'])
+        ) || (
+          existing().ownerId == request.auth.uid
+          && isValidVenture(incoming())
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().stageIndex == existing().stageIndex
+          && incoming().stageName == existing().stageName
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'tagline', 'industry', 'problemStatement', 'stageGateStatus', 'customerDiscoveryCount', 'productProgressPct', 'businessSummary', 'updatedAt'])
+        )
+      );
+      allow delete: if false;
+    }
+
+    match /ventureMemberships/{membershipId} {
+      allow get: if isSignedIn() && isValidId(membershipId) && (existing().userId == request.auth.uid || isAdmin() || hasActiveStaffRole(['facilitator', 'operations', 'ceo', 'admin']));
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isVerified() && isValidId(membershipId)
+        && isValidVentureMembership(incoming())
+        && incoming().id == membershipId
+        && exists(/databases/$(database)/documents/ventures/$(incoming().ventureId))
+        && get(/databases/$(database)/documents/ventures/$(incoming().ventureId)).data.ownerId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(membershipId) && (
+        isAdmin() || (
+          existing().userId == request.auth.uid
+          && isValidVentureMembership(incoming())
+          && incoming().id == existing().id
+          && incoming().ventureId == existing().ventureId
+          && incoming().userId == existing().userId
+          && incoming().founderId == existing().founderId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'memberName'])
+        )
+      );
+      allow delete: if false;
+    }
+
+    match /milestones/{milestoneId} {
+      allow get: if isSignedIn() && isValidId(milestoneId) && (existing().userId == request.auth.uid || isAdmin() || hasActiveStaffRole(['facilitator', 'mentor', 'operations', 'ceo', 'admin']));
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        isPrimaryAdminEmail() ||
+        hasActiveStaffRole(['facilitator', 'mentor', 'operations', 'ceo', 'admin'])
+      );
+      allow create: if isVerified() && isValidId(milestoneId)
+        && isValidMilestone(incoming())
+        && incoming().id == milestoneId
+        && exists(/databases/$(database)/documents/ventures/$(incoming().ventureId))
+        && (isAdmin() || hasActiveStaffRole(['facilitator', 'ceo', 'admin']) || get(/databases/$(database)/documents/ventures/$(incoming().ventureId)).data.ownerId == request.auth.uid)
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(milestoneId) && (
+        isAdmin() || (
+          existing().userId == request.auth.uid
+          && isValidMilestone(incoming())
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().ventureId == existing().ventureId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'status', 'evidenceRequired', 'updatedAt'])
+        )
+      );
+      allow delete: if false;
+    }
+
+    match /missions/{missionId} {
+      allow get: if isSignedIn() && isValidId(missionId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isVerified() && isValidId(missionId)
+        && isValidMission(incoming())
+        && incoming().id == missionId
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(missionId) && (
+        isAdmin() || (
+          existing().userId == request.auth.uid
+          && existing().status != 'completed'
+          && isValidMission(incoming())
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        )
+      );
+      allow delete: if false;
+    }
+
+    match /tasks/{taskId} {
+      allow get: if isSignedIn() && isValidId(taskId) && (
+        existing().userId == request.auth.uid ||
+        (existing().keys().hasAny(['ventureOwnerId']) && existing().ventureOwnerId == request.auth.uid) ||
+        isAdmin() ||
+        hasActiveStaffRole(['facilitator', 'mentor', 'operations', 'finance', 'ceo', 'admin'])
+      );
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        resource.data.ventureOwnerId == request.auth.uid ||
+        isPrimaryAdminEmail() ||
+        hasActiveStaffRole(['facilitator', 'mentor', 'operations', 'ceo', 'admin'])
+      );
+      allow create: if isVerified() && isValidId(taskId)
+        && isValidTask(incoming())
+        && incoming().id == taskId
+        && exists(/databases/$(database)/documents/ventures/$(incoming().ventureId))
+        && (isAdmin() || hasActiveStaffRole(['facilitator', 'mentor', 'operations', 'ceo', 'admin']) || get(/databases/$(database)/documents/ventures/$(incoming().ventureId)).data.ownerId == request.auth.uid)
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(taskId) && isValidTaskShape(incoming()) && (
+        isAdmin() || (
+          hasActiveStaffRole(['facilitator', 'operations', 'ceo', 'admin'])
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().ventureId == existing().ventureId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'status', 'updatedAt'])
+        ) || (
+          existing().userId == request.auth.uid
+          && isValidTask(incoming())
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().ventureId == existing().ventureId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'status', 'updatedAt'])
+        ) || (
+          existing().keys().hasAny(['ventureOwnerId'])
+          && existing().ventureOwnerId == request.auth.uid
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().ventureId == existing().ventureId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        )
+      );
+      allow delete: if false;
+    }
+
+    match /conversations/{conversationId} {
+      allow get: if isSignedIn() && isValidId(conversationId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isVerified() && isValidId(conversationId)
+        && isValidConversation(incoming())
+        && incoming().id == conversationId
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(conversationId) && (
+        isAdmin() || (
+          existing().userId == request.auth.uid
+          && isValidConversation(incoming())
+          && incoming().id == existing().id && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'ventureId', 'activeVentureId', 'scopeType', 'updatedAt'])
+        )
+      );
+      allow delete: if false;
+    }
+
+    match /checkIns/{checkInId} {
+      allow get: if isSignedIn() && isValidId(checkInId) && (existing().userId == request.auth.uid || isAdmin() || hasActiveStaffRole(['facilitator', 'mentor', 'operations', 'finance', 'ceo', 'admin']));
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        isPrimaryAdminEmail() ||
+        hasActiveStaffRole(['facilitator', 'mentor', 'operations', 'ceo', 'admin'])
+      );
+      allow create: if isVerified() && isValidId(checkInId)
+        && isValidCheckIn(incoming())
+        && incoming().id == checkInId
+        && (
+          (incoming().ventureId in ['scope_programme', 'scope_portfolio'] && (isAdmin() || hasActiveStaffRole(['facilitator', 'operations', 'ceo', 'admin']))) ||
+          (exists(/databases/$(database)/documents/ventures/$(incoming().ventureId)) && (isAdmin() || hasActiveStaffRole(['facilitator', 'mentor', 'operations', 'ceo', 'admin']) || get(/databases/$(database)/documents/ventures/$(incoming().ventureId)).data.ownerId == request.auth.uid))
+        )
+        && incoming().createdAt == request.time;
+      allow update, delete: if isAdmin();
+    }
+
+    match /activities/{activityId} {
+      allow get: if isSignedIn() && isValidId(activityId) && (existing().userId == request.auth.uid || isAdmin() || hasActiveStaffRole(['facilitator', 'mentor', 'operations', 'finance', 'ceo', 'admin']));
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        isPrimaryAdminEmail() ||
+        hasActiveStaffRole(['facilitator', 'mentor', 'operations', 'ceo', 'admin'])
+      );
+      allow create: if isVerified() && isValidId(activityId)
+        && isValidActivity(incoming())
+        && incoming().id == activityId
+        && exists(/databases/$(database)/documents/ventures/$(incoming().ventureId))
+        && (isAdmin() || hasActiveStaffRole(['facilitator', 'mentor', 'operations', 'ceo', 'admin']) || get(/databases/$(database)/documents/ventures/$(incoming().ventureId)).data.ownerId == request.auth.uid)
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(activityId) && (
+        isAdmin() || (
+          hasActiveStaffRole(['facilitator', 'operations', 'ceo', 'admin'])
+          && isValidActivityShape(incoming())
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().ventureId == existing().ventureId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'outcome', 'category', 'status', 'updatedAt'])
+        ) || (
+          existing().userId == request.auth.uid
+          && isValidActivity(incoming())
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().ventureId == existing().ventureId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'outcome', 'category', 'status', 'updatedAt'])
+        )
+      );
+      allow delete: if false;
+    }
+
+    match /evidence/{evidenceId} {
+      allow get: if isSignedIn() && isValidId(evidenceId) && (existing().userId == request.auth.uid || isAdmin() || hasActiveStaffRole(['facilitator', 'mentor', 'operations', 'finance', 'ceo', 'admin']));
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        isPrimaryAdminEmail() ||
+        hasActiveStaffRole(['facilitator', 'mentor', 'operations', 'ceo', 'admin'])
+      );
+      allow create: if isVerified() && isValidId(evidenceId)
+        && isValidEvidence(incoming())
+        && incoming().id == evidenceId
+        && incoming().verificationStatus == 'pending_verification'
+        && exists(/databases/$(database)/documents/ventures/$(incoming().ventureId))
+        && (isAdmin() || hasActiveStaffRole(['facilitator', 'operations', 'ceo', 'admin']) || get(/databases/$(database)/documents/ventures/$(incoming().ventureId)).data.ownerId == request.auth.uid)
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(evidenceId) && (
+        isAdmin() || (
+          hasActiveStaffRole(['facilitator', 'operations', 'ceo', 'admin'])
+          && isValidEvidenceShape(incoming())
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().ventureId == existing().ventureId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['verificationStatus', 'updatedAt'])
+        ) || (
+          existing().userId == request.auth.uid
+          && existing().verificationStatus != 'verified'
+          && isValidEvidence(incoming())
+          && incoming().verificationStatus == 'pending_verification'
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'summary', 'updatedAt'])
+        )
+      );
+      allow delete: if false;
+    }
+
+    match /mentorAssignments/{assignmentId} {
+      allow get: if isSignedIn() && isValidId(assignmentId) && (existing().userId == request.auth.uid || isAdmin() || hasActiveStaffRole(['facilitator', 'mentor', 'operations', 'ceo', 'admin']));
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isVerified() && isValidId(assignmentId)
+        && isValidMentorAssignment(incoming())
+        && incoming().id == assignmentId
+        && incoming().createdAt == request.time;
+      allow update, delete: if isAdmin();
+    }
+
+    match /mentorshipSessions/{sessionId} {
+      allow get: if isSignedIn() && isValidId(sessionId) && (existing().userId == request.auth.uid || isAdmin() || hasActiveStaffRole(['facilitator', 'mentor', 'operations', 'ceo', 'admin']));
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        isPrimaryAdminEmail() ||
+        hasActiveStaffRole(['facilitator', 'mentor', 'operations', 'ceo', 'admin'])
+      );
+      allow create: if isVerified() && isValidId(sessionId)
+        && isValidMentorshipSession(incoming())
+        && incoming().id == sessionId
+        && exists(/databases/$(database)/documents/ventures/$(incoming().ventureId))
+        && (isAdmin() || hasActiveStaffRole(['mentor', 'facilitator', 'operations', 'ceo', 'admin']) || get(/databases/$(database)/documents/ventures/$(incoming().ventureId)).data.ownerId == request.auth.uid)
+        && incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(sessionId) && (
+        isAdmin() || (
+          hasActiveStaffRole(['mentor', 'facilitator', 'operations', 'ceo', 'admin'])
+          && isValidMentorshipSessionShape(incoming())
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().ventureId == existing().ventureId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status'])
+        ) || (
+          existing().userId == request.auth.uid
+          && isValidMentorshipSession(incoming())
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['topic', 'status'])
+        )
+      );
+      allow delete: if false;
+    }
+
+    match /feedback/{feedbackId} {
+      allow get: if isSignedIn() && isValidId(feedbackId) && (existing().userId == request.auth.uid || isAdmin() || hasActiveStaffRole(['facilitator', 'mentor', 'operations', 'ceo', 'admin']));
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        isPrimaryAdminEmail() ||
+        hasActiveStaffRole(['facilitator', 'mentor', 'operations', 'ceo', 'admin'])
+      );
+      allow create: if isVerified() && isValidId(feedbackId)
+        && isValidFeedback(incoming())
+        && incoming().id == feedbackId
+        && exists(/databases/$(database)/documents/ventures/$(incoming().ventureId))
+        && (isAdmin() || hasActiveStaffRole(['mentor', 'facilitator', 'operations', 'ceo', 'admin']) || get(/databases/$(database)/documents/ventures/$(incoming().ventureId)).data.ownerId == request.auth.uid)
+        && incoming().createdAt == request.time;
+      allow update, delete: if isAdmin();
+    }
+
+    match /expenses/{expenseId} {
+      allow get: if isSignedIn() && isValidId(expenseId) && (existing().userId == request.auth.uid || isAdmin() || hasActiveStaffRole(['finance', 'operations', 'ceo', 'admin']));
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        isPrimaryAdminEmail() ||
+        hasActiveStaffRole(['finance', 'operations', 'ceo', 'admin'])
+      );
+      allow create: if isVerified() && isValidId(expenseId)
+        && isValidExpense(incoming())
+        && incoming().id == expenseId
+        && incoming().approvalStatus == 'pending_human_approval'
+        && exists(/databases/$(database)/documents/ventures/$(incoming().ventureId))
+        && (isAdmin() || hasActiveStaffRole(['operations', 'finance', 'ceo', 'admin']) || get(/databases/$(database)/documents/ventures/$(incoming().ventureId)).data.ownerId == request.auth.uid)
+        && incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(expenseId) && (
+        isAdmin() || (
+          hasActiveStaffRole(['operations', 'finance', 'ceo', 'admin'])
+          && isValidExpenseShape(incoming())
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().ventureId == existing().ventureId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['approvalStatus'])
+        )
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /invoices/{invoiceId} {
+      allow get: if isSignedIn() && isValidId(invoiceId) && (existing().userId == request.auth.uid || isAdmin() || hasActiveStaffRole(['finance', 'operations', 'ceo', 'admin']));
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        isPrimaryAdminEmail() ||
+        hasActiveStaffRole(['finance', 'operations', 'ceo', 'admin'])
+      );
+      allow create: if isVerified() && isValidId(invoiceId)
+        && isValidInvoice(incoming())
+        && incoming().id == invoiceId
+        && incoming().approvalStatus == 'pending_human_approval'
+        && exists(/databases/$(database)/documents/ventures/$(incoming().ventureId))
+        && (isAdmin() || hasActiveStaffRole(['operations', 'finance', 'ceo', 'admin']) || get(/databases/$(database)/documents/ventures/$(incoming().ventureId)).data.ownerId == request.auth.uid)
+        && incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(invoiceId) && (
+        isAdmin() || (
+          hasActiveStaffRole(['operations', 'finance', 'ceo', 'admin'])
+          && isValidInvoiceShape(incoming())
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().ventureId == existing().ventureId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['approvalStatus'])
+        )
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /reports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) && (existing().userId == request.auth.uid || isAdmin() || hasActiveStaffRole(['facilitator', 'operations', 'ceo', 'admin']));
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        isPrimaryAdminEmail() ||
+        hasActiveStaffRole(['facilitator', 'operations', 'ceo', 'admin'])
+      );
+      allow create: if isVerified() && isValidId(reportId)
+        && isValidReport(incoming())
+        && incoming().id == reportId
+        && incoming().approvalStatus in ['draft', 'pending_human_approval']
+        && exists(/databases/$(database)/documents/ventures/$(incoming().ventureId))
+        && (isAdmin() || hasActiveStaffRole(['facilitator', 'operations', 'ceo', 'admin']) || get(/databases/$(database)/documents/ventures/$(incoming().ventureId)).data.ownerId == request.auth.uid)
+        && incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(reportId) && (
+        isAdmin() || (
+          hasActiveStaffRole(['facilitator', 'operations', 'ceo', 'admin'])
+          && isValidReportShape(incoming())
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().ventureId == existing().ventureId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['approvalStatus'])
+        ) || (
+          existing().userId == request.auth.uid
+          && existing().approvalStatus != 'published'
+          && isValidReport(incoming())
+          && incoming().approvalStatus in ['draft', 'pending_human_approval']
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().ventureId == existing().ventureId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['summary', 'approvalStatus'])
+        )
+      );
+      allow delete: if false;
+    }
+
+    match /xpTransactions/{txId} {
+      allow get: if isSignedIn() && isValidId(txId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isVerified() && isValidId(txId)
+        && isValidXPTransaction(incoming())
+        && incoming().id == txId
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /achievements/{achievementId} {
+      allow get: if isSignedIn() && isValidId(achievementId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isVerified() && isValidId(achievementId)
+        && isValidAchievement(incoming())
+        && incoming().id == achievementId
+        && incoming().unlockedAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isVerified() && isValidId(notificationId)
+        && isValidNotification(incoming())
+        && incoming().id == notificationId
+        && incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(notificationId) && existing().userId == request.auth.uid
+        && isValidNotification(incoming())
+        && incoming().id == existing().id && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if false;
+    }
+
+    match /auditLogs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && (existing().userId == request.auth.uid || isAdmin() || hasActiveStaffRole(['facilitator', 'operations', 'finance', 'ceo', 'admin']));
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        isPrimaryAdminEmail() ||
+        hasActiveStaffRole(['facilitator', 'operations', 'finance', 'ceo', 'admin'])
+      );
+      allow create: if isVerified() && isValidId(logId)
+        && isValidAuditLog(incoming())
+        && incoming().id == logId
+        && (
+          incoming().status in ['executed', 'pending_human_approval', 'corrected'] ||
+          ((isAdmin() || hasActiveStaffRole(['facilitator', 'mentor', 'operations', 'finance', 'ceo', 'admin']))
+            && incoming().status in ['approved', 'rejected'])
+        )
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(logId) && (
+        isAdmin() || (
+          existing().userId == request.auth.uid
+          && isValidAuditLog(incoming())
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().ventureId == existing().ventureId
+          && incoming().source == existing().source
+          && incoming().actionType == existing().actionType
+          && incoming().targetCollection == existing().targetCollection
+          && incoming().targetId == existing().targetId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (existing().status == 'executed' && incoming().status in ['corrected', 'reverted'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'summary', 'updatedAt'])) ||
+            (existing().status == 'pending_human_approval' && incoming().status == 'rejected' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          )
+        )
+      );
+      allow delete: if false;
+    }
+
+    match /generatedActions/{actionId} {
+      allow get: if isSignedIn() && isValidId(actionId) && (existing().userId == request.auth.uid || isAdmin() || hasActiveStaffRole(['facilitator', 'operations', 'ceo', 'admin']));
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        isPrimaryAdminEmail() ||
+        hasActiveStaffRole(['facilitator', 'operations', 'ceo', 'admin'])
+      );
+      allow create: if isVerified() && isValidId(actionId)
+        && isValidGeneratedAction(incoming())
+        && incoming().id == actionId
+        && incoming().executionStatus in ['executed', 'pending_human_approval', 'clarification_needed', 'blocked']
+        && incoming().approvalStatus in ['not_required', 'pending_human_approval']
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(actionId) && (
+        isAdmin() || (
+          existing().userId == request.auth.uid
+          && isValidGeneratedAction(incoming())
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().actorUserId == existing().actorUserId
+          && incoming().actorRole == existing().actorRole
+          && incoming().conversationId == existing().conversationId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().executionStatus == 'reverted'
+          && incoming().diff(existing()).affectedKeys().hasOnly(['executionStatus', 'updatedAt'])
+        )
+      );
+      allow delete: if false;
+    }
+
+    match /reminders/{reminderId} {
+      allow get: if isSignedIn() && isValidId(reminderId) && (existing().userId == request.auth.uid || isAdmin() || hasActiveStaffRole(['facilitator', 'mentor', 'operations', 'ceo', 'admin']));
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        isPrimaryAdminEmail() ||
+        hasActiveStaffRole(['facilitator', 'mentor', 'operations', 'ceo', 'admin'])
+      );
+      allow create: if isVerified() && isValidId(reminderId)
+        && isValidReminder(incoming())
+        && incoming().id == reminderId
+        && exists(/databases/$(database)/documents/ventures/$(incoming().ventureId))
+        && (isAdmin() || hasActiveStaffRole(['facilitator', 'mentor', 'operations', 'ceo', 'admin']) || get(/databases/$(database)/documents/ventures/$(incoming().ventureId)).data.ownerId == request.auth.uid)
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(reminderId) && (
+        isAdmin() || (
+          hasActiveStaffRole(['facilitator', 'mentor', 'operations', 'ceo', 'admin'])
+          && isValidReminderShape(incoming())
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().ventureId == existing().ventureId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['dueLabel', 'status', 'updatedAt'])
+        ) || (
+          existing().userId == request.auth.uid
+          && isValidReminder(incoming())
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().ventureId == existing().ventureId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['dueLabel', 'status', 'updatedAt'])
+        )
+      );
+      allow delete: if false;
+    }
+
+    match /observations/{observationId} {
+      allow get: if isSignedIn() && isValidId(observationId) && (existing().userId == request.auth.uid || isAdmin() || hasActiveStaffRole(['facilitator', 'mentor', 'operations', 'ceo', 'admin']));
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        isPrimaryAdminEmail() ||
+        hasActiveStaffRole(['facilitator', 'mentor', 'operations', 'ceo', 'admin'])
+      );
+      allow create: if isVerified() && isValidId(observationId)
+        && isValidObservation(incoming())
+        && incoming().id == observationId
+        && exists(/databases/$(database)/documents/ventures/$(incoming().ventureId))
+        && (isAdmin() || hasActiveStaffRole(['facilitator', 'mentor', 'operations', 'ceo', 'admin']) || get(/databases/$(database)/documents/ventures/$(incoming().ventureId)).data.ownerId == request.auth.uid)
+        && incoming().createdAt == request.time;
+      allow update, delete: if isAdmin();
+    }
+
+    match /programmeAnnouncements/{announcementId} {
+      allow get: if isSignedIn() && isValidId(announcementId) && (existing().userId == request.auth.uid || isAdmin() || hasActiveStaffRole(['facilitator', 'mentor', 'operations', 'finance', 'ceo', 'admin']) || existing().programmeId == 'prog_campusx_builder');
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        isPrimaryAdminEmail() ||
+        hasActiveStaffRole(['facilitator', 'mentor', 'operations', 'finance', 'ceo', 'admin']) ||
+        resource.data.programmeId == 'prog_campusx_builder'
+      );
+      allow create: if isVerified() && isValidId(announcementId)
+        && (isAdmin() || hasActiveStaffRole(['facilitator', 'operations', 'ceo', 'admin']))
+        && isValidProgrammeAnnouncement(incoming())
+        && incoming().id == announcementId
+        && incoming().createdAt == request.time;
+      allow update, delete: if isAdmin();
+    }
+
+    match /roleAssignments/{assignmentId} {
+      allow get: if isVerified() && isValidId(assignmentId)
+        && (isAdmin() || existing().email == request.auth.token.email.lower());
+      allow list: if isVerified()
+        && (request.auth.token.email == 'thiyagarajanpraveen@gmail.com' || resource.data.email == request.auth.token.email.lower());
+      allow create: if isAdmin() && isValidId(assignmentId)
+        && isValidRoleAssignment(incoming())
+        && incoming().id == assignmentId
+        && incoming().assignedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(assignmentId)
+        && isValidRoleAssignment(incoming())
+        && incoming().id == existing().id
+        && incoming().email == existing().email
+        && incoming().assignedBy == existing().assignedBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['assignedName', 'role', 'programmeId', 'status', 'updatedAt']);
+      allow delete: if isAdmin();
+    }
+
+    match /attendanceRecords/{recordId} {
+      allow get: if isSignedIn() && isValidId(recordId) && (
+        existing().recordedByUserId == request.auth.uid ||
+        (existing().keys().hasAny(['ventureOwnerId']) && existing().ventureOwnerId == request.auth.uid) ||
+        isAdmin() ||
+        hasActiveStaffRole(['facilitator', 'operations', 'ceo', 'admin'])
+      );
+      allow list: if isSignedIn() && (
+        resource.data.recordedByUserId == request.auth.uid ||
+        resource.data.ventureOwnerId == request.auth.uid ||
+        isPrimaryAdminEmail() ||
+        (hasActiveStaffRole(['facilitator', 'operations', 'ceo', 'admin']) && resource.data.programmeId == callerStaffProgrammeId())
+      );
+      allow create: if isVerified() && isValidId(recordId)
+        && isValidAttendanceRecord(incoming())
+        && incoming().id == recordId
+        && (isAdmin() || hasActiveStaffRole(['facilitator', 'operations', 'ceo', 'admin']))
+        && exists(/databases/$(database)/documents/ventures/$(incoming().ventureId))
+        && incoming().createdAt == request.time;
+      allow update, delete: if isAdmin();
+    }
+
+    match /handoffDirectives/{directiveId} {
+      allow get: if isSignedIn() && isValidId(directiveId) && (
+        existing().fromUserId == request.auth.uid ||
+        (existing().targetRole == 'founder' && existing().keys().hasAny(['targetVentureOwnerId']) && existing().targetVentureOwnerId == request.auth.uid) ||
+        isAdmin() ||
+        hasActiveStaffRole(['facilitator', 'operations', 'ceo', 'admin'])
+      );
+      allow list: if isSignedIn() && (
+        resource.data.fromUserId == request.auth.uid ||
+        (resource.data.targetRole == 'founder' && resource.data.targetVentureOwnerId == request.auth.uid) ||
+        isPrimaryAdminEmail() ||
+        (hasActiveStaffRole(['facilitator', 'operations', 'ceo', 'admin']) && resource.data.programmeId == callerStaffProgrammeId())
+      );
+      allow create: if isVerified() && isValidId(directiveId)
+        && isValidHandoffDirective(incoming())
+        && incoming().id == directiveId
+        && incoming().status == 'open'
+        && (isAdmin() || hasActiveStaffRole(['facilitator', 'operations', 'ceo', 'admin']))
+        && (!incoming().keys().hasAny(['ventureId']) || exists(/databases/$(database)/documents/ventures/$(incoming().ventureId)))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(directiveId) && isValidHandoffDirectiveShape(incoming()) && (
+        isAdmin() || (
+          existing().status != 'done'
+          && (
+            hasActiveStaffRole(['facilitator', 'operations', 'ceo', 'admin']) ||
+            (existing().targetRole == 'founder' && existing().keys().hasAny(['targetVentureOwnerId']) && existing().targetVentureOwnerId == request.auth.uid)
+          )
+          && incoming().id == existing().id
+          && incoming().programmeId == existing().programmeId
+          && incoming().fromUserId == existing().fromUserId
+          && incoming().fromRole == existing().fromRole
+          && incoming().targetRole == existing().targetRole
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        )
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /programmeSettings/{programmeId} {
+      allow get: if isSignedIn() && isValidId(programmeId);
+      allow list: if isSignedIn() && resource.data.isPublic == true;
+      allow create: if isAdmin() && isValidId(programmeId)
+        && isValidProgrammeSettings(incoming())
+        && incoming().id == programmeId
+        && incoming().programmeId == programmeId
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(programmeId)
+        && isValidProgrammeSettings(incoming())
+        && incoming().id == existing().id
+        && incoming().programmeId == existing().programmeId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['ventureCentreName', 'cohortName', 'currencySymbol', 'updatedBy', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /invitations/{inviteId} {
+      allow get: if isSignedIn() && isValidId(inviteId);
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        hasActiveStaffRole(['facilitator', 'operations', 'ceo', 'admin']) ||
+        resource.data.createdByUserId == request.auth.uid
+      );
+      allow create: if isVerified() && isValidId(inviteId)
+        && (isAdmin() || hasActiveStaffRole(['facilitator', 'ceo', 'admin']))
+        && isValidInvitationShape(incoming())
+        && incoming().id == inviteId
+        && incoming().createdByUserId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(inviteId)
+        && isValidInvitationShape(incoming())
+        && incoming().id == existing().id
+        && (
+          isAdmin() ||
+          hasActiveStaffRole(['facilitator', 'ceo', 'admin']) ||
+          (
+            existing().status == 'pending'
+            && incoming().status == 'claimed'
+            && incoming().claimedByUserId == request.auth.uid
+            && incoming().claimedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'claimedByUserId', 'claimedByEmail', 'claimedAt', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin();
+    }
+
+    match /companyDocuments/{docId} {
+      allow read: if isVerified();
+      allow write: if isVerified();
+    }
+
+    match /sessionLogs/{logId} {
+      allow read: if isVerified();
+      allow create: if isVerified();
+      allow update, delete: if isAdmin();
+    }
+
+    match /pitchDecks/{deckId} {
+      allow read: if isVerified();
+      allow write: if isVerified();
+    }
+  }
+}

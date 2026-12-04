@@ -1,0 +1,657 @@
+{
+  "entities": {
+    "UserPublic": {
+      "title": "UserPublic",
+      "description": "Public-safe user profile and active workspace pointers.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "role": { "type": "string", "enum": ["founder", "mentor", "programme_admin"] },
+        "activeFounderId": { "type": "string", "maxLength": 128 },
+        "activeVentureId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Isolated PII record for user email and preferences.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "Organisation": {
+      "title": "Organisation",
+      "description": "Venture studio, university incubator, or accelerator organisation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "isPublic": { "type": "boolean" }
+      },
+      "required": ["id", "name", "isPublic"]
+    },
+    "Programme": {
+      "title": "Programme",
+      "description": "Venture building programme run by an organisation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "organisationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "isPublic": { "type": "boolean" }
+      },
+      "required": ["id", "organisationId", "name", "isPublic"]
+    },
+    "Cohort": {
+      "title": "Cohort",
+      "description": "Time-boxed founder cohort within a programme.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "programmeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "isPublic": { "type": "boolean" }
+      },
+      "required": ["id", "programmeId", "name", "isPublic"]
+    },
+    "Team": {
+      "title": "Team",
+      "description": "Founding team linked to a venture and cohort.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ventureId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "totalXp": { "type": "integer" },
+        "isPublic": { "type": "boolean" }
+      },
+      "required": ["id", "ventureId", "name", "totalXp", "isPublic"]
+    },
+    "Founder": {
+      "title": "Founder",
+      "description": "Founder profile with separate Founder Quest progression.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "headline": { "type": "string", "maxLength": 160 },
+        "questLevelIndex": { "type": "integer" },
+        "questLevelName": { "type": "string", "enum": ["Problem Explorer", "Validation Hunter", "Product Builder", "Market Challenger", "Launch Captain"] },
+        "questXp": { "type": "integer" },
+        "streakDays": { "type": "integer" },
+        "activeVentureId": { "type": "string", "maxLength": 128 },
+        "programmeId": { "type": "string", "maxLength": 128 },
+        "cohortId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "name", "questLevelIndex", "questLevelName", "questXp", "streakDays", "createdAt", "updatedAt"]
+    },
+    "Venture": {
+      "title": "Venture",
+      "description": "Canonical startup venture record with 6-stage lifecycle.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "tagline": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "industry": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "problemStatement": { "type": "string", "maxLength": 600 },
+        "stageIndex": { "type": "integer" },
+        "stageName": { "type": "string", "enum": ["Idea & Discovery", "Seed Stage", "Series A / Early Growth", "Series B / Expansion", "Series C and Beyond", "IPO Readiness and Public Listing"] },
+        "stageGateStatus": { "type": "string", "enum": ["active", "pending_review"] },
+        "customerDiscoveryCount": { "type": "integer" },
+        "productProgressPct": { "type": "integer" },
+        "businessSummary": { "type": "string", "maxLength": 300 },
+        "organisationId": { "type": "string", "maxLength": 128 },
+        "programmeId": { "type": "string", "maxLength": 128 },
+        "founderName": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "name", "tagline", "industry", "stageIndex", "stageName", "stageGateStatus", "customerDiscoveryCount", "productProgressPct", "createdAt", "updatedAt"]
+    },
+    "VentureMembership": {
+      "title": "VentureMembership",
+      "description": "Relational link between a user/founder and a venture.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ventureId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "founderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "memberName": { "type": "string", "maxLength": 100 },
+        "role": { "type": "string", "enum": ["lead_founder", "cofounder", "advisor"] },
+        "status": { "type": "string", "enum": ["active", "revoked"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ventureId", "userId", "founderId", "role", "status", "createdAt"]
+    },
+    "VentureStage": {
+      "title": "VentureStage",
+      "description": "Configurable venture lifecycle stage definition.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "index": { "type": "integer" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "summary": { "type": "string", "maxLength": 400 },
+        "isPublic": { "type": "boolean" }
+      },
+      "required": ["id", "index", "name", "isPublic"]
+    },
+    "Milestone": {
+      "title": "Milestone",
+      "description": "Venture lifecycle milestone.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ventureId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "stageIndex": { "type": "integer" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "category": { "type": "string", "enum": ["customer_discovery", "product", "business"] },
+        "status": { "type": "string", "enum": ["pending", "in_progress", "completed"] },
+        "evidenceRequired": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ventureId", "userId", "stageIndex", "title", "category", "status", "createdAt", "updatedAt"]
+    },
+    "Mission": {
+      "title": "Mission",
+      "description": "Daily founder mission on Home.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "founderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ventureId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 320 },
+        "xpReward": { "type": "integer" },
+        "status": { "type": "string", "enum": ["active", "completed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "founderId", "ventureId", "title", "xpReward", "status", "createdAt", "updatedAt"]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "Actionable venture task created manually or by AI companion.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ventureId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ventureOwnerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "category": { "type": "string", "enum": ["customer_discovery", "product", "business", "operations"] },
+        "status": { "type": "string", "enum": ["todo", "in_progress", "done", "reverted"] },
+        "source": { "type": "string", "enum": ["founder", "ai_companion", "mentor", "facilitator", "operations", "ceo"] },
+        "actorRole": { "type": "string", "enum": ["founder", "facilitator", "mentor", "operations", "finance", "ceo", "admin"] },
+        "actorName": { "type": "string", "maxLength": 100 },
+        "conversationId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ventureId", "userId", "title", "category", "status", "source", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "AI companion conversation thread scoped by role, programme, and active venture.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "conversationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ventureId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "activeVentureId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "role": { "type": "string", "enum": ["founder", "facilitator", "mentor", "operations", "finance", "ceo", "admin"] },
+        "organisationId": { "type": "string", "maxLength": 128 },
+        "programmeId": { "type": "string", "maxLength": 128 },
+        "scopeType": { "type": "string", "enum": ["venture", "programme", "portfolio"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ventureId", "userId", "title", "createdAt", "updatedAt"]
+    },
+    "CheckIn": {
+      "title": "CheckIn",
+      "description": "Conversational update and AI extraction record with actor and scope attribution.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ventureId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "founderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "conversationId": { "type": "string", "maxLength": 128 },
+        "actorRole": { "type": "string", "enum": ["founder", "facilitator", "mentor", "operations", "finance", "ceo", "admin"] },
+        "actorName": { "type": "string", "maxLength": 100 },
+        "sourceChannel": { "type": "string", "enum": ["founder_chat", "facilitator_chat", "coordinator_chat", "ceo_chat", "mentor_workspace"] },
+        "scopeType": { "type": "string", "enum": ["venture", "programme", "portfolio"] },
+        "targetVentureName": { "type": "string", "maxLength": 120 },
+        "rawInput": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "inputMode": { "type": "string", "enum": ["text", "voice", "image", "multimodal"] },
+        "aiSummary": { "type": "string", "maxLength": 1000 },
+        "assistantReply": { "type": "string", "maxLength": 1500 },
+        "nextBestAction": { "type": "string", "maxLength": 300 },
+        "xpAwarded": { "type": "integer" },
+        "attachmentName": { "type": "string", "maxLength": 140 },
+        "attachmentKind": { "type": "string", "enum": ["image", "pdf", "spreadsheet", "video"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ventureId", "founderId", "userId", "rawInput", "inputMode", "aiSummary", "nextBestAction", "xpAwarded", "createdAt"]
+    },
+    "Activity": {
+      "title": "Activity",
+      "description": "Canonical structured activity extracted from check-ins or logged directly.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ventureId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "checkInId": { "type": "string", "maxLength": 128 },
+        "conversationId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "outcome": { "type": "string", "maxLength": 400 },
+        "category": { "type": "string", "enum": ["customer_discovery", "product", "business", "mentorship"] },
+        "source": { "type": "string", "enum": ["founder", "ai_companion", "facilitator", "mentor"] },
+        "actorRole": { "type": "string", "enum": ["founder", "facilitator", "mentor", "operations", "finance", "ceo", "admin"] },
+        "actorName": { "type": "string", "maxLength": 100 },
+        "sourceChannel": { "type": "string", "enum": ["founder_chat", "facilitator_chat", "mentor_workspace"] },
+        "status": { "type": "string", "enum": ["recorded", "corrected", "reverted"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ventureId", "userId", "title", "category", "source", "status", "createdAt", "updatedAt"]
+    },
+    "Evidence": {
+      "title": "Evidence",
+      "description": "Submitted proof artifact awaiting or passing human verification.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ventureId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "activityId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "summary": { "type": "string", "maxLength": 500 },
+        "verificationStatus": { "type": "string", "enum": ["pending_verification", "verified", "needs_revision"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ventureId", "userId", "title", "verificationStatus", "createdAt", "updatedAt"]
+    },
+    "Mentor": {
+      "title": "Mentor",
+      "description": "Mentor directory profile.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "specialty": { "type": "string", "maxLength": 120 },
+        "isPublic": { "type": "boolean" }
+      },
+      "required": ["id", "name", "specialty", "isPublic"]
+    },
+    "MentorAssignment": {
+      "title": "MentorAssignment",
+      "description": "Assignment of a mentor to a venture.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ventureId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "mentorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["active", "completed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ventureId", "userId", "mentorId", "status", "createdAt"]
+    },
+    "MentorshipSession": {
+      "title": "MentorshipSession",
+      "description": "Scheduled or completed mentorship session.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ventureId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "mentorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "topic": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "status": { "type": "string", "enum": ["scheduled", "completed", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ventureId", "userId", "mentorId", "topic", "status", "createdAt"]
+    },
+    "Feedback": {
+      "title": "Feedback",
+      "description": "Mentor session feedback and follow-up actions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ventureId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "sessionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "mentorName": { "type": "string", "maxLength": 100 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ventureId", "userId", "sessionId", "summary", "createdAt"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Venture expense gated by human approval.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ventureId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "amountCents": { "type": "integer" },
+        "approvalStatus": { "type": "string", "enum": ["pending_human_approval", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ventureId", "userId", "title", "amountCents", "approvalStatus", "createdAt"]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "Venture invoice gated by human approval.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ventureId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "amountCents": { "type": "integer" },
+        "approvalStatus": { "type": "string", "enum": ["pending_human_approval", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ventureId", "userId", "title", "amountCents", "approvalStatus", "createdAt"]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "Structured venture progress report.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ventureId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "summary": { "type": "string", "maxLength": 4000 },
+        "approvalStatus": { "type": "string", "enum": ["draft", "pending_human_approval", "published"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ventureId", "userId", "title", "approvalStatus", "createdAt"]
+    },
+    "XPTransaction": {
+      "title": "XPTransaction",
+      "description": "Immutable Founder Quest XP award entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "founderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "amount": { "type": "integer" },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "source": { "type": "string", "enum": ["check_in", "mission", "achievement"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "founderId", "userId", "amount", "reason", "source", "createdAt"]
+    },
+    "Achievement": {
+      "title": "Achievement",
+      "description": "Unlocked Founder Quest achievement badge.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "founderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "code": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "unlockedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "founderId", "userId", "code", "title", "unlockedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Founder notification and pending approval alert.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "body": { "type": "string", "maxLength": 320 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "title", "read", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable-by-default audit record for AI actions, approvals, and founder corrections.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ventureId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "source": { "type": "string", "enum": ["ai_companion", "founder", "human_reviewer", "system", "facilitator", "mentor"] },
+        "actorRole": { "type": "string", "enum": ["founder", "facilitator", "mentor", "operations", "finance", "ceo", "admin"] },
+        "actorName": { "type": "string", "maxLength": 100 },
+        "sourceChannel": { "type": "string", "enum": ["founder_chat", "facilitator_chat", "mentor_workspace", "venture_workspace"] },
+        "conversationId": { "type": "string", "maxLength": 128 },
+        "actionType": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "targetCollection": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 320 },
+        "status": { "type": "string", "enum": ["executed", "pending_human_approval", "approved", "rejected", "reverted", "corrected"] },
+        "reversible": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ventureId", "userId", "source", "actionType", "targetCollection", "targetId", "summary", "status", "reversible", "createdAt", "updatedAt"]
+    },
+    "GeneratedAction": {
+      "title": "GeneratedAction",
+      "description": "Scoped AI/role action ledger linking conversation, actor, role, venture/programme scope, and approval status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "conversationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorUserId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorRole": { "type": "string", "enum": ["founder", "facilitator", "mentor", "operations", "finance", "ceo", "admin"] },
+        "ventureId": { "type": "string", "maxLength": 128 },
+        "programmeId": { "type": "string", "maxLength": 128 },
+        "actionType": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "actionPayloadSummary": { "type": "string", "maxLength": 500 },
+        "actionSummary": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "sourceMessageId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "executionStatus": { "type": "string", "enum": ["executed", "pending_human_approval", "clarification_needed", "blocked", "rejected", "reverted"] },
+        "approvalStatus": { "type": "string", "enum": ["not_required", "pending_human_approval", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "conversationId", "actorUserId", "actorRole", "actionType", "actionSummary", "sourceMessageId", "executionStatus", "approvalStatus", "createdAt", "updatedAt"]
+    },
+    "Reminder": {
+      "title": "Reminder",
+      "description": "Venture-scoped follow-up reminder scheduled via conversation or workspace.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ventureId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "conversationId": { "type": "string", "maxLength": 128 },
+        "actorRole": { "type": "string", "enum": ["founder", "facilitator", "mentor", "operations", "finance", "ceo", "admin"] },
+        "actorName": { "type": "string", "maxLength": 100 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "dueLabel": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["scheduled", "needs_date_clarification", "completed", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ventureId", "userId", "title", "status", "createdAt", "updatedAt"]
+    },
+    "Observation": {
+      "title": "Observation",
+      "description": "Facilitator, mentor, or founder observation preserved with non-overwriting authorship.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ventureId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "conversationId": { "type": "string", "maxLength": 128 },
+        "actorRole": { "type": "string", "enum": ["founder", "facilitator", "mentor", "operations", "finance", "ceo", "admin"] },
+        "actorName": { "type": "string", "maxLength": 100 },
+        "note": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ventureId", "userId", "actorRole", "note", "createdAt"]
+    },
+    "ProgrammeAnnouncement": {
+      "title": "ProgrammeAnnouncement",
+      "description": "Programme-wide announcement scoped to programme/cohort rather than any individual venture.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "programmeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorRole": { "type": "string", "enum": ["facilitator", "operations", "ceo", "admin"] },
+        "actorName": { "type": "string", "maxLength": 100 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "programmeId", "actorRole", "title", "message", "createdAt"]
+    },
+    "RoleAssignment": {
+      "title": "RoleAssignment",
+      "description": "Admin-managed role assignment binding a verified Google email to an institutional workspace role.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "assignedName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "role": { "type": "string", "enum": ["facilitator", "mentor", "operations", "finance", "ceo", "admin"] },
+        "programmeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["active", "revoked"] },
+        "assignedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "email", "assignedName", "role", "programmeId", "status", "assignedBy", "createdAt", "updatedAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Session attendance log recorded via Facilitator or CampusX Coordinator conversation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "programmeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "sessionTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "sessionDate": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "ventureId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ventureName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ventureOwnerId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["present", "absent", "excused"] },
+        "recordedByUserId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "recordedByRole": { "type": "string", "enum": ["facilitator", "operations", "ceo", "admin"] },
+        "recordedByName": { "type": "string", "maxLength": 100 },
+        "note": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "programmeId", "sessionTitle", "sessionDate", "ventureId", "ventureName", "status", "recordedByUserId", "recordedByRole", "createdAt"]
+    },
+    "HandoffDirective": {
+      "title": "HandoffDirective",
+      "description": "Cross-role operational handoff or executive follow-up directive routed between the four CampusX roles.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "programmeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ventureId": { "type": "string", "maxLength": 128 },
+        "ventureName": { "type": "string", "maxLength": 120 },
+        "targetVentureOwnerId": { "type": "string", "maxLength": 128 },
+        "fromUserId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fromRole": { "type": "string", "enum": ["facilitator", "operations", "ceo", "admin"] },
+        "fromName": { "type": "string", "maxLength": 100 },
+        "targetRole": { "type": "string", "enum": ["founder", "facilitator", "operations", "ceo"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "detail": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "status": { "type": "string", "enum": ["open", "acknowledged", "done"] },
+        "conversationId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "programmeId", "fromUserId", "fromRole", "targetRole", "title", "detail", "status", "createdAt", "updatedAt"]
+    },
+    "ProgrammeSettings": {
+      "title": "ProgrammeSettings",
+      "description": "Admin-managed Venture Centre display settings (Centre name, cohort name, currency symbol).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "programmeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ventureCentreName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "cohortName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "currencySymbol": { "type": "string", "enum": ["₹", "$", "€", "£"] },
+        "isPublic": { "type": "boolean" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "programmeId", "ventureCentreName", "cohortName", "currencySymbol", "isPublic", "updatedBy", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserPublic" }, "description": "User workspace pointers" },
+    "/users/{userId}/private/{docId}": { "schema": { "$ref": "#/entities/UserPrivate" }, "description": "Private PII record" },
+    "/organisations/{orgId}": { "schema": { "$ref": "#/entities/Organisation" }, "description": "Organisations catalog" },
+    "/programmes/{programmeId}": { "schema": { "$ref": "#/entities/Programme" }, "description": "Programmes catalog" },
+    "/cohorts/{cohortId}": { "schema": { "$ref": "#/entities/Cohort" }, "description": "Cohorts catalog" },
+    "/teams/{teamId}": { "schema": { "$ref": "#/entities/Team" }, "description": "Cohort teams" },
+    "/founders/{founderId}": { "schema": { "$ref": "#/entities/Founder" }, "description": "Founder Quest & profile" },
+    "/ventures/{ventureId}": { "schema": { "$ref": "#/entities/Venture" }, "description": "Ventures and lifecycle state" },
+    "/ventureMemberships/{membershipId}": { "schema": { "$ref": "#/entities/VentureMembership" }, "description": "Venture memberships" },
+    "/ventureStages/{stageId}": { "schema": { "$ref": "#/entities/VentureStage" }, "description": "Configurable 6-stage lifecycle catalog" },
+    "/milestones/{milestoneId}": { "schema": { "$ref": "#/entities/Milestone" }, "description": "Venture milestones" },
+    "/missions/{missionId}": { "schema": { "$ref": "#/entities/Mission" }, "description": "Daily missions" },
+    "/tasks/{taskId}": { "schema": { "$ref": "#/entities/Task" }, "description": "Venture tasks" },
+    "/conversations/{conversationId}": { "schema": { "$ref": "#/entities/Conversation" }, "description": "AI companion conversations" },
+    "/checkIns/{checkInId}": { "schema": { "$ref": "#/entities/CheckIn" }, "description": "Founder and facilitator check-in history" },
+    "/activities/{activityId}": { "schema": { "$ref": "#/entities/Activity" }, "description": "Canonical venture activities" },
+    "/evidence/{evidenceId}": { "schema": { "$ref": "#/entities/Evidence" }, "description": "Submitted venture evidence" },
+    "/mentors/{mentorId}": { "schema": { "$ref": "#/entities/Mentor" }, "description": "Mentors catalog" },
+    "/mentorAssignments/{assignmentId}": { "schema": { "$ref": "#/entities/MentorAssignment" }, "description": "Venture mentor assignments" },
+    "/mentorshipSessions/{sessionId}": { "schema": { "$ref": "#/entities/MentorshipSession" }, "description": "Mentorship sessions" },
+    "/feedback/{feedbackId}": { "schema": { "$ref": "#/entities/Feedback" }, "description": "Session feedback" },
+    "/expenses/{expenseId}": { "schema": { "$ref": "#/entities/Expense" }, "description": "Gated venture expenses" },
+    "/invoices/{invoiceId}": { "schema": { "$ref": "#/entities/Invoice" }, "description": "Gated venture invoices" },
+    "/reports/{reportId}": { "schema": { "$ref": "#/entities/Report" }, "description": "Gated venture reports" },
+    "/xpTransactions/{txId}": { "schema": { "$ref": "#/entities/XPTransaction" }, "description": "Founder Quest XP ledger" },
+    "/achievements/{achievementId}": { "schema": { "$ref": "#/entities/Achievement" }, "description": "Unlocked achievements" },
+    "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "Founder notifications" },
+    "/auditLogs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Autonomous AI & governance audit trail" },
+    "/generatedActions/{actionId}": { "schema": { "$ref": "#/entities/GeneratedAction" }, "description": "Scoped conversation-generated action records" },
+    "/reminders/{reminderId}": { "schema": { "$ref": "#/entities/Reminder" }, "description": "Venture-scoped follow-up reminders" },
+    "/observations/{observationId}": { "schema": { "$ref": "#/entities/Observation" }, "description": "Role-attributed venture observations" },
+    "/programmeAnnouncements/{announcementId}": { "schema": { "$ref": "#/entities/ProgrammeAnnouncement" }, "description": "Programme-wide cohort announcements" },
+    "/roleAssignments/{assignmentId}": { "schema": { "$ref": "#/entities/RoleAssignment" }, "description": "Admin-managed role assignments keyed by normalized email" },
+    "/attendanceRecords/{recordId}": { "schema": { "$ref": "#/entities/AttendanceRecord" }, "description": "Session attendance records logged by staff" },
+    "/handoffDirectives/{directiveId}": { "schema": { "$ref": "#/entities/HandoffDirective" }, "description": "Cross-role directives and follow-ups" },
+    "/programmeSettings/{programmeId}": { "schema": { "$ref": "#/entities/ProgrammeSettings" }, "description": "Admin-managed Venture Centre display settings" }
+  }
+}

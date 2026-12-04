@@ -1,0 +1,221 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: #FAF8FF;
+    color: #16132B;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Kuruvi Mascot Keyframe Animations */
+@keyframes kuruvi-breathe {
+  0%, 100% {
+    transform: translateY(0) scaleY(1);
+  }
+  50% {
+    transform: translateY(-3px) scaleY(1.015);
+  }
+}
+
+@keyframes kuruvi-wave {
+  0%, 100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  15% {
+    transform: translateY(-5px) rotate(2.5deg);
+  }
+  30% {
+    transform: translateY(-7px) rotate(-3deg);
+  }
+  45% {
+    transform: translateY(-5px) rotate(3deg);
+  }
+  60% {
+    transform: translateY(-3px) rotate(-1.5deg);
+  }
+  80% {
+    transform: translateY(-1px) rotate(1deg);
+  }
+}
+
+@keyframes kuruvi-tilt {
+  0%, 100% {
+    transform: rotate(0deg) translateY(0);
+  }
+  20%, 75% {
+    transform: rotate(4.5deg) translateY(-2px);
+  }
+}
+
+@keyframes kuruvi-think {
+  0%, 100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  20% {
+    transform: translateY(-4px) rotate(-2deg);
+  }
+  50% {
+    transform: translateY(-5px) rotate(-3.5deg);
+  }
+  80% {
+    transform: translateY(-2px) rotate(-1deg);
+  }
+}
+
+@keyframes kuruvi-idea-pop {
+  0% {
+    transform: scale(1) translateY(0);
+  }
+  18% {
+    transform: scale(1.08) translateY(-8px);
+  }
+  35% {
+    transform: scale(1.03) translateY(-4px);
+  }
+  65% {
+    transform: scale(1.02) translateY(-2px);
+  }
+  100% {
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes kuruvi-typing {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  25% {
+    transform: translateY(-1.5px) rotate(0.4deg);
+  }
+  75% {
+    transform: translateY(0.5px) rotate(-0.4deg);
+  }
+}
+
+@keyframes kuruvi-jump {
+  0%, 100% {
+    transform: translateY(0) scale(1);
+  }
+  18% {
+    transform: translateY(-14px) scale(1.04);
+  }
+  36% {
+    transform: translateY(0) scale(0.97);
+  }
+  52% {
+    transform: translateY(-7px) scale(1.02);
+  }
+  72% {
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes kuruvi-nod {
+  0%, 100% {
+    transform: rotate(0deg) translateY(0);
+  }
+  25% {
+    transform: rotate(3deg) translateY(3px);
+  }
+  50% {
+    transform: rotate(-1deg) translateY(0);
+  }
+  75% {
+    transform: rotate(2deg) translateY(2px);
+  }
+}
+
+@keyframes kuruvi-guide {
+  0%, 100% {
+    transform: translateX(0) rotate(0deg);
+  }
+  30%, 75% {
+    transform: translateX(5px) rotate(-2deg);
+  }
+}
+
+@keyframes kuruvi-confetti {
+  0% {
+    transform: translateY(-8px) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(70px) rotate(420deg);
+    opacity: 0;
+  }
+}
+
+@keyframes kuruvi-sparkle {
+  0%, 100% {
+    transform: scale(0.7);
+    opacity: 0.3;
+  }
+  50% {
+    transform: scale(1.2);
+    opacity: 1;
+  }
+}
+
+.animate-kuruvi-breathe {
+  animation: kuruvi-breathe 3s ease-in-out infinite;
+}
+
+.animate-kuruvi-wave {
+  animation: kuruvi-wave 1.6s ease-in-out;
+}
+
+.animate-kuruvi-tilt {
+  animation: kuruvi-tilt 1.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.animate-kuruvi-think {
+  animation: kuruvi-think 2.4s ease-in-out;
+}
+
+.animate-kuruvi-idea {
+  animation: kuruvi-idea-pop 1.6s cubic-bezier(0.18, 0.89, 0.32, 1.28);
+}
+
+.animate-kuruvi-typing {
+  animation: kuruvi-typing 0.45s ease-in-out infinite;
+}
+
+.animate-kuruvi-jump {
+  animation: kuruvi-jump 1.8s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.animate-kuruvi-nod {
+  animation: kuruvi-nod 1.4s ease-in-out;
+}
+
+.animate-kuruvi-guide {
+  animation: kuruvi-guide 1.6s ease-in-out;
+}
+
+.animate-kuruvi-sparkle {
+  animation: kuruvi-sparkle 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
