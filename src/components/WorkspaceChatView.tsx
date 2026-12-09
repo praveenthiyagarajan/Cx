@@ -574,12 +574,24 @@ export const WorkspaceChatView: React.FC<WorkspaceChatViewProps> = ({
 
                     {/* Assistant response */}
                     <div className="flex items-start gap-2.5 sm:gap-3">
-                      <div className="mt-0.5 flex h-6 w-6 sm:h-6.5 sm:w-6.5 shrink-0 items-center justify-center rounded-full bg-[#6D28D9] text-white">
-                        <Sparkles className="h-3 w-3" />
-                      </div>
+                      {role === 'founder' ? (
+                        <div className="mt-0.5 shrink-0">
+                          <KuruviMascot
+                            state={isLatest ? getKuruviStateForCheckIn(ci) : 'idle'}
+                            size="xs"
+                            autoReturnToIdle={true}
+                          />
+                        </div>
+                      ) : (
+                        <div className="mt-0.5 flex h-6 w-6 sm:h-6.5 sm:w-6.5 shrink-0 items-center justify-center rounded-full bg-[#6D28D9] text-white">
+                          <Sparkles className="h-3 w-3" />
+                        </div>
+                      )}
                       <div className="min-w-0 flex-1 space-y-2.5">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#6B6687]">
-                          <span className="font-semibold text-[#16132B]">CampusX VentureOS</span>
+                          <span className="font-semibold text-[#16132B]">
+                            {role === 'founder' ? 'Kuruvi · CampusX VentureOS' : 'CampusX VentureOS'}
+                          </span>
                           {ci.targetVentureName && (
                             <>
                               <span>·</span>
@@ -1091,11 +1103,21 @@ export const WorkspaceChatView: React.FC<WorkspaceChatViewProps> = ({
                     </div>
                   </div>
                   <div className="flex items-center gap-3">
-                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#6D28D9] text-white">
-                      <Sparkles className="h-3.5 w-3.5 animate-pulse" />
-                    </div>
+                    {role === 'founder' ? (
+                      <KuruviMascot
+                        state={getKuruviStateForPending(pendingTurn.rawInput)}
+                        size="sm"
+                        autoReturnToIdle={false}
+                      />
+                    ) : (
+                      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#6D28D9] text-white">
+                        <Sparkles className="h-3.5 w-3.5 animate-pulse" />
+                      </div>
+                    )}
                     <p className="text-xs font-medium text-[#6B6687]">
-                      Processing within {roleDef.title} scope...
+                      {role === 'founder'
+                        ? 'Kuruvi is thinking through your mission update...'
+                        : `Processing within ${roleDef.title} scope...`}
                     </p>
                   </div>
                 </div>
@@ -1125,6 +1147,15 @@ export const WorkspaceChatView: React.FC<WorkspaceChatViewProps> = ({
         isSubmitting={isSubmitting}
         onSubmitMessage={onSubmitMessage}
         fixedBottom
+      />
+
+      <KuruviMilestoneCelebration
+        open={Boolean(celebrationModal?.open)}
+        onClose={() => setCelebrationModal(null)}
+        milestoneTitle={celebrationModal?.title || ''}
+        ventureName={selectedVenture?.name}
+        xpAwarded={celebrationModal?.xpAwarded}
+        stageName={celebrationModal?.stageName}
       />
     </div>
   );

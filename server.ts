@@ -6,6 +6,12 @@ import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import {
+  APP_ALLOWED_HOSTS,
+  APP_CANONICAL_URL,
+  APP_DOMAIN,
+  isAllowedAppOrigin,
+} from './src/lib/appConfig.ts';
+import {
   ALL_WORKSPACE_ROLES,
   PRIMARY_ADMIN_EMAIL,
   getAllowedRolesForCaller,
@@ -25,6 +31,7 @@ const PORT = Number(process.env.PORT || 3000);
 interface FirebaseConfig {
   projectId?: string;
   apiKey?: string;
+  authDomain?: string;
   firestoreDatabaseId?: string;
 }
 
@@ -35,6 +42,14 @@ function loadFirebaseConfig(): FirebaseConfig {
   } catch {
     return {};
   }
+}
+
+function getPinnedFirebaseAuthOrigin(authDomain?: string): string | null {
+  const clean = (authDomain || '').trim().toLowerCase();
+  if (!/^[a-z0-9-]+\.firebaseapp\.com$/.test(clean)) {
+    return null;
+  }
+  return `https://${clean}`;
 }
 
 const firebaseConfig = loadFirebaseConfig();
@@ -606,15 +621,170 @@ export interface ServerDependencies {
     systemInstruction: string;
     message: string;
   }) => Promise<Record<string, unknown>>;
+  proxyFetchFn?: typeof fetch;
+}
+
+const FIREBASE_AUTH_HOP_BY_HOP_HEADERS = new Set([
+  'connection',
+  'keep-alive',
+  'proxy-authenticate',
+  'proxy-authorization',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
+  'host',
+  'content-length',
+  'accept-encoding',
+]);
+
+async function readRawRequestBody(req: express.Request, maxBytes = 1024 * 1024): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buf.length;
+    if (total > maxBytes) {
+      throw new Error('Request payload too large');
+    }
+    chunks.push(buf);
+  }
+  return Buffer.concat(chunks);
 }
 
 export function createApp(deps?: ServerDependencies): express.Express {
   const app = express();
+  app.set('trust proxy', 1);
+
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin && isAllowedAppOrigin(origin, process.env.APP_URL)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    }
+    if (req.method === 'OPTIONS') {
+      res.sendStatus(204);
+      return;
+    }
+    next();
+  });
+
+  // Reverse proxy for Firebase Auth custom authDomain (cx.educationally.in)
+  const pinnedAuthOrigin = getPinnedFirebaseAuthOrigin(firebaseConfig.authDomain);
+  const proxyFetch = deps?.proxyFetchFn ?? fetch;
+
+  const handleFirebaseAuthProxy: express.RequestHandler = async (req, res) => {
+    if (!pinnedAuthOrigin) {
+      res.status(503).json({ error: 'Firebase auth domain is not configured.' });
+      return;
+    }
+
+    const method = req.method.toUpperCase();
+    const isInitJson = req.path === '/__/firebase/init.json';
+    const allowedMethods = isInitJson ? ['GET', 'HEAD'] : ['GET', 'HEAD', 'POST'];
+    if (!allowedMethods.includes(method)) {
+      res.status(405).json({ error: 'Method not allowed.' });
+      return;
+    }
+
+    if (
+      req.path.includes('..') ||
+      req.path.includes('\\') ||
+      req.path.includes('//') ||
+      (!isInitJson && !req.path.startsWith('/__/auth/'))
+    ) {
+      res.status(400).json({ error: 'Invalid auth proxy path.' });
+      return;
+    }
+
+    let upstreamUrl: URL;
+    try {
+      upstreamUrl = new URL(req.originalUrl, pinnedAuthOrigin);
+    } catch {
+      res.status(400).json({ error: 'Invalid auth proxy URL.' });
+      return;
+    }
+
+    if (
+      upstreamUrl.origin !== pinnedAuthOrigin ||
+      (upstreamUrl.pathname !== '/__/firebase/init.json' &&
+        !upstreamUrl.pathname.startsWith('/__/auth/'))
+    ) {
+      res.status(400).json({ error: 'Disallowed auth proxy target.' });
+      return;
+    }
+
+    try {
+      const forwardHeaders: Record<string, string> = {};
+      for (const [key, value] of Object.entries(req.headers)) {
+        const lower = key.toLowerCase();
+        if (FIREBASE_AUTH_HOP_BY_HOP_HEADERS.has(lower) || value === undefined) continue;
+        forwardHeaders[key] = Array.isArray(value) ? value.join(', ') : value;
+      }
+
+      const body = method === 'POST' ? await readRawRequestBody(req) : undefined;
+      const upstreamRes = await proxyFetch(upstreamUrl.toString(), {
+        method,
+        headers: forwardHeaders,
+        body: body && body.length > 0 ? new Uint8Array(body) : undefined,
+        redirect: 'manual',
+      });
+
+      res.status(upstreamRes.status);
+      const setCookies =
+        typeof upstreamRes.headers.getSetCookie === 'function'
+          ? upstreamRes.headers.getSetCookie()
+          : [];
+      if (setCookies.length > 0) {
+        res.setHeader('Set-Cookie', setCookies);
+      }
+
+      upstreamRes.headers.forEach((value, key) => {
+        const lower = key.toLowerCase();
+        if (
+          lower === 'set-cookie' ||
+          lower === 'content-encoding' ||
+          lower === 'content-length' ||
+          lower === 'transfer-encoding' ||
+          lower === 'connection'
+        ) {
+          return;
+        }
+        res.setHeader(key, value);
+      });
+
+      if (method === 'HEAD') {
+        res.end();
+        return;
+      }
+
+      const responseBuffer = Buffer.from(await upstreamRes.arrayBuffer());
+      res.send(responseBuffer);
+    } catch (err) {
+      console.error(
+        'Firebase auth proxy error:',
+        err instanceof Error ? err.message : String(err)
+      );
+      res.status(502).json({ error: 'Unable to reach Firebase authentication handler.' });
+    }
+  };
+
+  app.all('/__/auth/*', handleFirebaseAuthProxy);
+  app.all('/__/firebase/init.json', handleFirebaseAuthProxy);
+
   const resolveCaller = deps?.verifyCallerFn ?? verifyCaller;
   app.use(express.json({ limit: '10mb' }));
 
   app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', service: 'campusx-ventureos' });
+    res.json({
+      status: 'ok',
+      service: 'campusx-ventureos',
+      domain: APP_DOMAIN,
+      url: APP_CANONICAL_URL,
+    });
   });
 
   app.get('/api/auth/role-status', async (req, res) => {
@@ -1442,7 +1612,12 @@ export async function startServer() {
   } else {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true, hmr: false, ws: { server: httpServer } },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: { server: httpServer },
+        allowedHosts: APP_ALLOWED_HOSTS,
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);

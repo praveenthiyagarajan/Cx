@@ -302,7 +302,7 @@ export const RoleWorkspaceView: React.FC<RoleWorkspaceViewProps> = ({
         {isRoleUnauthorised && (
           <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-2.5 text-xs text-amber-900">
             Signed in as {firebaseEmail}. Cloud access for <strong>{meta.title}</strong> requires an
-            active role assignment from the Programme Admin (campusx.business@gmail.com).
+            active role assignment from the Programme Admin (thiyagarajanpraveen@gmail.com).
           </div>
         )}
       </section>
@@ -1315,7 +1315,7 @@ export const RoleWorkspaceView: React.FC<RoleWorkspaceViewProps> = ({
               <div className="flex flex-col gap-2 rounded-2xl border border-[#EDE9FE] bg-[#FAF8FF] p-3.5 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <p className="text-sm font-semibold text-[#16132B]">Programme Root Admin</p>
-                  <p className="text-xs text-zinc-600">campusx.business@gmail.com</p>
+                  <p className="text-xs text-zinc-600">thiyagarajanpraveen@gmail.com</p>
                 </div>
                 <span className="inline-flex items-center rounded-lg bg-[#EDE9FE] px-2.5 py-1 text-[11px] font-semibold text-[#5B21B6]">
                   Permanent System Admin · All Roles

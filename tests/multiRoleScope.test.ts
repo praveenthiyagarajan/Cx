@@ -21,8 +21,16 @@ import {
   formatCurrencyInr,
 } from '../src/lib/exportUtils.ts';
 import {
+  APP_CANONICAL_URL,
+  APP_DOMAIN,
+  buildInviteUrl,
+  isAllowedAppOrigin,
+  resolveFirebaseAuthDomain,
+} from '../src/lib/appConfig.ts';
+import {
   ALL_WORKSPACE_ROLES,
   PRIMARY_ADMIN_EMAIL,
+  canAccessSuperAdminConsole,
   getAllowedRolesForCaller,
   makeRoleAssignmentId,
   normalizeAssignmentEmail,
@@ -33,6 +41,7 @@ import {
   createInvitation,
   createManualHandoffDirective,
   createNewConversationThread,
+  generateInitialPitchDeck,
   getStaffPortfolioLoadPlan,
   importCohortSpreadsheetData,
   loadActiveRolePreference,
@@ -42,12 +51,15 @@ import {
   saveActiveRolePreference,
   saveDemoWorkspace,
   saveGeneratedReport,
+  savePitchDeck,
   saveProgrammeSettings,
   setFacilitatorActiveVenture,
   submitMentorSessionFeedback,
   switchActiveVenture,
   updateHandoffDirectiveStatus,
   updateRoleAssignment,
+  updateVentureDetails,
+  upsertCompanyDocument,
   upsertRoleAssignment,
 } from '../src/services/ventureRepository.ts';
 import { BASELINE_COHORT_STARTUPS, parseCohortSpreadsheetCsv } from '../src/lib/cohortBaselineData.ts';
@@ -1613,6 +1625,191 @@ test('29. Ingesting cohort tracking sheet creates 8 startups, weekly progress lo
   assert.ok(freelaDrive);
   assert.ok(freelaDrive.summary?.includes('FreeLa'));
   assert.equal(freelaDrive.verificationStatus, 'verified');
+});
+
+test('30. Super Admin Console access is restricted strictly to thiyagarajanpraveen@gmail.com and active assigned staff', () => {
+  assert.equal(PRIMARY_ADMIN_EMAIL, 'thiyagarajanpraveen@gmail.com');
+
+  assert.equal(
+    canAccessSuperAdminConsole({
+      email: 'thiyagarajanpraveen@gmail.com',
+      emailVerified: true,
+      assignment: null,
+    }),
+    true
+  );
+
+  assert.equal(
+    canAccessSuperAdminConsole({
+      email: 'campusx.business@gmail.com',
+      emailVerified: true,
+      assignment: null,
+    }),
+    false
+  );
+
+  assert.equal(
+    canAccessSuperAdminConsole({
+      email: 'student.founder@example.com',
+      emailVerified: true,
+      assignment: null,
+    }),
+    false
+  );
+
+  const now = new Date().toISOString();
+  const activeFacilitator: RoleAssignment = {
+    id: makeRoleAssignmentId('facilitator@giec.org'),
+    email: 'facilitator@giec.org',
+    assignedName: 'Cohort Facilitator',
+    role: 'facilitator',
+    programmeId: DEFAULT_PROGRAMME_ID,
+    status: 'active',
+    assignedBy: 'admin_uid',
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  assert.equal(
+    canAccessSuperAdminConsole({
+      email: 'facilitator@giec.org',
+      emailVerified: true,
+      assignment: activeFacilitator,
+    }),
+    true
+  );
+
+  assert.equal(
+    canAccessSuperAdminConsole({
+      email: 'facilitator@giec.org',
+      emailVerified: true,
+      assignment: { ...activeFacilitator, status: 'revoked' },
+    }),
+    false
+  );
+});
+
+test('31. In-place venture editing, company vault documents, and pitch deck saves persist cleanly', async () => {
+  setupMockLocalStorage();
+  let ws = createInitialDemoWorkspace();
+  const targetVenture = ws.activeVenture!;
+
+  const updatedVentureRes = await updateVentureDetails('demo', ws, targetVenture.id, {
+    name: 'AquaSense Pro',
+    solutionStatement: 'Low-power LoRaWAN telemetry pods for campus farms.',
+    googleDriveLink: 'https://drive.google.com/drive/folders/aquasense-vault',
+    customerDiscoveryCount: 24,
+    productProgressPct: 72,
+  });
+  ws = updatedVentureRes.nextState;
+
+  assert.equal(ws.activeVenture?.name, 'AquaSense Pro');
+  assert.equal(
+    ws.activeVenture?.solutionStatement,
+    'Low-power LoRaWAN telemetry pods for campus farms.'
+  );
+  assert.equal(
+    ws.activeVenture?.googleDriveLink,
+    'https://drive.google.com/drive/folders/aquasense-vault'
+  );
+  assert.equal(ws.activeVenture?.customerDiscoveryCount, 24);
+  assert.equal(ws.activeVenture?.productProgressPct, 72);
+
+  const uploadedDocRes = await upsertCompanyDocument('demo', ws, {
+    ventureId: targetVenture.id,
+    ventureName: 'AquaSense Pro',
+    title: 'Certificate of Incorporation',
+    docType: 'incorporation',
+    driveUrl: 'https://drive.google.com/file/d/inc-cert',
+    notes: 'Filed with MCA',
+    uploadedByUserId: DEMO_USER_ID,
+    uploadedByUserName: ws.founder!.name,
+  });
+  ws = uploadedDocRes.nextState;
+
+  assert.equal(ws.companyDocuments.length, 1);
+  assert.equal(ws.companyDocuments[0].defaultAccessEmail, 'thiyagarajanpraveen@gmail.com');
+
+  const initialDeck = generateInitialPitchDeck(ws.activeVenture!);
+  const editedDeck = {
+    ...initialDeck,
+    version: initialDeck.version + 1,
+    slides: initialDeck.slides.map((s, idx) =>
+      idx === 0 ? { ...s, title: 'AquaSense Pro — Investor Deck' } : s
+    ),
+  };
+
+  ws = await savePitchDeck('demo', ws, editedDeck);
+  const savedDeck = ws.pitchDecks.find((d) => d.ventureId === targetVenture.id);
+  assert.ok(savedDeck);
+  assert.equal(savedDeck.slides[0].title, 'AquaSense Pro — Investor Deck');
+});
+
+test('32. Custom domain cx.educationally.in is used for invite links and allowed by CORS & health endpoint', async () => {
+  assert.equal(APP_DOMAIN, 'cx.educationally.in');
+  assert.equal(APP_CANONICAL_URL, 'https://cx.educationally.in');
+  assert.equal(buildInviteUrl('tok_123'), 'https://cx.educationally.in/?invite=tok_123');
+  assert.equal(isAllowedAppOrigin('https://cx.educationally.in'), true);
+  assert.equal(isAllowedAppOrigin('https://www.cx.educationally.in'), true);
+  assert.equal(isAllowedAppOrigin('https://evil.example.com'), false);
+
+  const app = createApp();
+  await withTestServer(app, async (baseUrl) => {
+    const res = await fetch(`${baseUrl}/api/health`, {
+      headers: { Origin: 'https://cx.educationally.in' },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('access-control-allow-origin'), 'https://cx.educationally.in');
+    const data = (await res.json()) as { domain?: string; url?: string };
+    assert.equal(data.domain, 'cx.educationally.in');
+    assert.equal(data.url, 'https://cx.educationally.in');
+  });
+});
+
+test('33. Custom Firebase authDomain activates on cx.educationally.in and /__/auth/* proxy pins upstream Firebase host', async () => {
+  const defaultDomain = 'gen-lang-client-0113192185.firebaseapp.com';
+  assert.equal(resolveFirebaseAuthDomain(defaultDomain, 'cx.educationally.in'), 'cx.educationally.in');
+  assert.equal(
+    resolveFirebaseAuthDomain(defaultDomain, 'www.cx.educationally.in'),
+    'www.cx.educationally.in'
+  );
+  assert.equal(
+    resolveFirebaseAuthDomain(defaultDomain, 'ais-dev-demo.asia-southeast1.run.app'),
+    defaultDomain
+  );
+  assert.equal(resolveFirebaseAuthDomain(defaultDomain, 'localhost'), defaultDomain);
+
+  const requestedUrls: string[] = [];
+  const app = createApp({
+    proxyFetchFn: (async (input: string | URL | Request) => {
+      const target = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      requestedUrls.push(target);
+      return new Response('<html>auth-handler-ok</html>', {
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      });
+    }) as typeof fetch,
+  });
+
+  await withTestServer(app, async (baseUrl) => {
+    const handlerRes = await fetch(`${baseUrl}/__/auth/handler?apiKey=test&providerId=google.com`);
+    assert.equal(handlerRes.status, 200);
+    assert.equal(await handlerRes.text(), '<html>auth-handler-ok</html>');
+    assert.equal(
+      requestedUrls[0],
+      'https://gen-lang-client-0113192185.firebaseapp.com/__/auth/handler?apiKey=test&providerId=google.com'
+    );
+
+    const initRes = await fetch(`${baseUrl}/__/firebase/init.json`);
+    assert.equal(initRes.status, 200);
+    assert.equal(
+      requestedUrls[1],
+      'https://gen-lang-client-0113192185.firebaseapp.com/__/firebase/init.json'
+    );
+
+    const badMethodRes = await fetch(`${baseUrl}/__/auth/handler`, { method: 'DELETE' });
+    assert.equal(badMethodRes.status, 405);
+  });
 });
 
 

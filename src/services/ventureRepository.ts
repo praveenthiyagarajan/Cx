@@ -22,6 +22,7 @@ import {
   getStageByIndex,
   getStageNameByIndex,
 } from '../data/ventureStagesAndQuests';
+import { buildInviteUrl } from '../lib/appConfig';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   isPrimaryAdminEmail,
@@ -634,6 +635,9 @@ export async function loadFirebaseWorkspace(
     programmeSettings: buildDefaultProgrammeSettings(DEFAULT_PROGRAMME_ID),
     roleAssignments: [],
     invitations: [],
+    companyDocuments: [],
+    pitchDecks: [],
+    sessionLogs: [],
     expenses: [],
     invoices: [],
     reports: [],
@@ -1386,7 +1390,7 @@ export async function loadFirebaseWorkspace(
     invitations: sortDesc(invitations),
     companyDocuments: sortDesc(companyDocuments),
     pitchDecks: sortDesc(pitchDecks),
-    sessionLogs: sortDesc(sessionLogs),
+    sessionLogs: [...sessionLogs].sort((a, b) => b.timestamp.localeCompare(a.timestamp)),
     expenses: mergeByIdDesc(expenses, portfolioExpenses),
     invoices: mergeByIdDesc(invoices, portfolioInvoices),
     reports: mergeByIdDesc(reports, portfolioReports),
@@ -5018,8 +5022,7 @@ export async function createInvitation(
   };
   if (mode === 'demo') saveDemoWorkspace(nextState);
 
-  const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
-  const inviteUrl = `${baseUrl}/?invite=${token}`;
+  const inviteUrl = buildInviteUrl(token);
 
   return { nextState, invitation, inviteUrl };
 }
@@ -5775,6 +5778,7 @@ export async function updateVentureDetails(
       if (updates.founderName !== undefined) firestoreUpdates.founderName = updates.founderName;
       if (updates.industry !== undefined) firestoreUpdates.industry = updates.industry;
       if (updates.problemStatement !== undefined) firestoreUpdates.problemStatement = updates.problemStatement;
+      if (updates.solutionStatement !== undefined) firestoreUpdates.solutionStatement = updates.solutionStatement;
       if (updates.stageIndex !== undefined) firestoreUpdates.stageIndex = updates.stageIndex;
       if (updates.stageName !== undefined) firestoreUpdates.stageName = updates.stageName;
       if (updates.customerDiscoveryCount !== undefined) firestoreUpdates.customerDiscoveryCount = updates.customerDiscoveryCount;
@@ -5897,4 +5901,46 @@ export async function logUserSessionEvent(
   if (mode === 'demo') saveDemoWorkspace(nextState);
   return { nextState, log };
 }
+
+export async function savePitchDeck(
+  mode: AuthMode,
+  current: WorkspaceState,
+  updatedDeck: PitchDeck
+): Promise<WorkspaceState> {
+  const now = isoNow();
+  const deck: PitchDeck = {
+    ...updatedDeck,
+    updatedAt: now,
+  };
+
+  if (mode === 'firebase') {
+    try {
+      const ref = doc(db, 'pitchDecks', deck.id);
+      await setDoc(ref, {
+        id: deck.id,
+        ventureId: deck.ventureId,
+        ventureName: deck.ventureName,
+        tagline: deck.tagline,
+        currentStageIndex: deck.currentStageIndex,
+        currentStageName: deck.currentStageName,
+        slides: deck.slides,
+        version: deck.version,
+        lastSyncedAt: serverTimestamp(),
+        createdAt: deck.createdAt,
+        updatedAt: serverTimestamp(),
+      });
+    } catch {
+      // non-blocking deck persistence
+    }
+  }
+
+  const nextDecks = [deck, ...(current.pitchDecks || []).filter((d) => d.id !== deck.id)];
+  const nextState: WorkspaceState = {
+    ...current,
+    pitchDecks: nextDecks,
+  };
+  if (mode === 'demo') saveDemoWorkspace(nextState);
+  return nextState;
+}
+
 

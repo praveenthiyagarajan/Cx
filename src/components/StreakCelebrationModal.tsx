@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import React, { useState } from 'react';
+import { APP_CANONICAL_URL, APP_DOMAIN } from '../lib/appConfig';
 import type { Founder, Venture } from '../types/ventureos';
 
 interface StreakCelebrationModalProps {
@@ -45,14 +46,14 @@ Key progress along the way:
 ✅ Prototype readiness advanced to ${venture?.productProgressPct || 45}%
 ✅ Weekly evidence & milestones submitted and verified
 
-Building a company is about daily discipline. Grateful to our mentors, the CampusX cohort, and everyone supporting our journey.
+Building a company is about daily discipline. Grateful to our mentors, the CampusX cohort, and everyone supporting our journey on ${APP_DOMAIN}.
 
 #StartupIndia #CampusX #Entrepreneurship #FounderStreak #${startupName.replace(/[^a-zA-Z0-9]/g, '')} #BuildingInPublic`;
 
   // Formatted Instagram Story caption/text
   const instagramStoryText = `🔥 DAY ${streakDays} STREAK UNLOCKED!
 🚀 Building ${startupName} (${sector})
-📍 GIEC Venture Centre · CampusX Cohort
+📍 GIEC Venture Centre · ${APP_DOMAIN}
 ⚡ Daily check-ins, interviews & product shipping!
 
 Proud of the hustle! #CampusX #${startupName.replace(/[^a-zA-Z0-9]/g, '')}`;
@@ -63,14 +64,10 @@ Proud of the hustle! #CampusX #${startupName.replace(/[^a-zA-Z0-9]/g, '')}`;
     setTimeout(() => setCopiedType(null), 2500);
   };
 
-  const handleOpenLinkedIn = () => {
-    handleCopy('linkedin', linkedinPostText);
-    const url = `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent('https://campusx.app')}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
-  };
+  const linkedInShareUrl = `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(APP_CANONICAL_URL)}`;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B0914]/80 backdrop-blur-sm p-3 sm:p-6 overflow-y-auto">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[#0B0914]/80 backdrop-blur-sm p-3 sm:p-6 overflow-y-auto">
       <div className="relative w-full max-w-xl rounded-2xl sm:rounded-3xl border border-[#DDD6FE] bg-white p-5 sm:p-7 shadow-2xl space-y-6 my-auto">
         {/* Header */}
         <div className="flex items-start justify-between">
@@ -159,14 +156,16 @@ Proud of the hustle! #CampusX #${startupName.replace(/[^a-zA-Z0-9]/g, '')}`;
                   {copiedType === 'linkedin' ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
                   <span>{copiedType === 'linkedin' ? 'Copied!' : 'Copy Post'}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={handleOpenLinkedIn}
+                <a
+                  href={linkedInShareUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => handleCopy('linkedin', linkedinPostText)}
                   className="inline-flex items-center gap-1 rounded-lg bg-[#0077B5] px-2.5 py-1 text-xs font-bold text-white hover:bg-[#005E93]"
                 >
                   <Share2 className="h-3.5 w-3.5" />
                   <span>Post on LinkedIn</span>
-                </button>
+                </a>
               </div>
             </div>
             <p className="text-[11px] text-[#524C6B] line-clamp-3 font-sans bg-white rounded-xl p-2.5 border border-[#EAE4F7]">

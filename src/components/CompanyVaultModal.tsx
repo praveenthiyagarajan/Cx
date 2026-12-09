@@ -16,7 +16,7 @@ import {
   User,
   X,
 } from 'lucide-react';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type {
   CompanyDocument,
   CompanyDocumentType,
@@ -41,6 +41,7 @@ interface CompanyVaultModalProps {
   }) => Promise<void>;
   onUpdateVenture: (ventureId: string, updates: Partial<Venture>) => Promise<void>;
   onUpdateFounder: (updates: Partial<Founder>) => Promise<void>;
+  initialTab?: 'documents' | 'identity';
   isBusy?: boolean;
 }
 
@@ -62,9 +63,10 @@ export const CompanyVaultModal: React.FC<CompanyVaultModalProps> = ({
   onUploadDocument,
   onUpdateVenture,
   onUpdateFounder,
+  initialTab = 'documents',
   isBusy = false,
 }) => {
-  const [activeTab, setActiveTab] = useState<'documents' | 'identity'>('documents');
+  const [activeTab, setActiveTab] = useState<'documents' | 'identity'>(initialTab);
 
   // New Document Form
   const [docTitle, setDocTitle] = useState('');
@@ -82,6 +84,19 @@ export const CompanyVaultModal: React.FC<CompanyVaultModalProps> = ({
   const [founderLinkedin, setFounderLinkedin] = useState(founder?.socials?.linkedin || '');
   const [founderInstagram, setFounderInstagram] = useState(founder?.socials?.instagram || '');
   const [identityFeedback, setIdentityFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setActiveTab(initialTab);
+    setStartupName(venture?.name || '');
+    setStartupTagline(venture?.tagline || '');
+    setStartupLogoUrl(venture?.logoUrl || '');
+    setFounderAvatarUrl(founder?.avatarUrl || '');
+    setFounderLinkedin(founder?.socials?.linkedin || '');
+    setFounderInstagram(founder?.socials?.instagram || '');
+    setDocFeedback(null);
+    setIdentityFeedback(null);
+  }, [open, initialTab, venture, founder]);
 
   if (!open || !venture) return null;
 
@@ -138,7 +153,7 @@ export const CompanyVaultModal: React.FC<CompanyVaultModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#16132B]/60 backdrop-blur-sm p-3 sm:p-6 overflow-y-auto">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[#16132B]/60 backdrop-blur-sm p-3 sm:p-6 overflow-y-auto">
       <div className="relative w-full max-w-2xl rounded-2xl sm:rounded-3xl border border-[#EAE4F7] bg-white p-5 sm:p-7 shadow-2xl space-y-6 my-auto">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#F1ECFA] pb-4">

@@ -5,6 +5,7 @@ import {
   Check,
   CheckCircle2,
   ChevronRight,
+  Circle,
   Clock,
   Copy,
   DollarSign,
@@ -14,9 +15,11 @@ import {
   FileSpreadsheet,
   FileText,
   Filter,
+  FolderLock,
   Layers,
   Link2,
   MessageSquare,
+  Presentation,
   Save,
   Search,
   Shield,
@@ -41,12 +44,14 @@ import {
   formatCurrencyInr,
   getAllPortfolioVentures,
 } from '../lib/exportUtils';
+import { buildInviteUrl } from '../lib/appConfig';
 import { ASSIGNABLE_STAFF_ROLES, type CanonicalFourRole } from '../lib/roleDirectory';
 import type {
   ActiveWorkspaceRole,
   AuditLog,
   CohortImportResult,
   CohortSpreadsheetRow,
+  CompanyDocument,
   Evidence,
   Expense,
   Invitation,
@@ -96,6 +101,8 @@ interface SuperAdminConsoleProps {
     cohortName: string;
   }) => Promise<void>;
   onUpdateVentureDetails?: (ventureId: string, updates: Partial<Venture>) => Promise<void>;
+  onOpenVenturePitchDeck?: (ventureId: string) => void;
+  onOpenVentureVault?: (ventureId: string) => void;
   onExportCsv: () => void;
   onExportExecutiveBrief: () => void;
   activeRole?: CanonicalFourRole;
@@ -131,6 +138,8 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
   onImportCohortSpreadsheet,
   onSaveProgrammeSettings,
   onUpdateVentureDetails,
+  onOpenVenturePitchDeck,
+  onOpenVentureVault,
   onExportCsv,
   onExportExecutiveBrief,
   activeRole,
@@ -140,6 +149,7 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
   const [activeTab, setActiveTab] = useState<SuperAdminTab>('pulse');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStageFilter, setSelectedStageFilter] = useState<number | 'all'>('all');
+  const [selectedStatusFilter, setSelectedStatusFilter] = useState<'all' | 'pending_review' | 'inactive'>('all');
   const [inspectingVentureId, setInspectingVentureId] = useState<string | null>(null);
 
   // In-place Startup Editing State
@@ -147,6 +157,7 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
   const [editFormData, setEditFormData] = useState<Partial<Venture>>({});
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [editSuccessMsg, setEditSuccessMsg] = useState<string | null>(null);
+  const [editErrorMsg, setEditErrorMsg] = useState<string | null>(null);
 
   // User Sessions Filter State
   const [sessionEventTypeFilter, setSessionEventTypeFilter] = useState<'all' | UserSessionEventType>('all');
@@ -159,12 +170,14 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
   const [inviteAssignedName, setInviteAssignedName] = useState('');
   const [generatedInviteUrl, setGeneratedInviteUrl] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedInviteId, setCopiedInviteId] = useState<string | null>(null);
   const [inviteError, setInviteError] = useState<string | null>(null);
 
   // Cohort Importer State
   const [csvRawInput, setCsvRawInput] = useState(RAW_COHORT_CSV);
   const [showCsvEditor, setShowCsvEditor] = useState(false);
   const [importResult, setImportResult] = useState<CohortImportResult | null>(null);
+  const [importErrorMsg, setImportErrorMsg] = useState<string | null>(null);
   const [isImporting, setIsImporting] = useState(false);
 
   // New staff form state
@@ -225,9 +238,23 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
   );
 
   // Filtered Ventures
+  const inactiveVentureIds = useMemo(() => new Set(inactiveVentures.map((v) => v.id)), [inactiveVentures]);
+  const pendingEvidenceVentureIds = useMemo(
+    () => new Set(pendingEvidence.map((e) => e.ventureId)),
+    [pendingEvidence]
+  );
+
   const filteredVentures = useMemo(() => {
     return portfolioVentures.filter((v) => {
       if (selectedStageFilter !== 'all' && v.stageIndex !== selectedStageFilter) {
+        return false;
+      }
+      if (selectedStatusFilter === 'pending_review') {
+        const hasPendingGate = v.stageGateStatus === 'pending_review';
+        const hasPendingEv = pendingEvidenceVentureIds.has(v.id);
+        if (!hasPendingGate && !hasPendingEv) return false;
+      }
+      if (selectedStatusFilter === 'inactive' && !inactiveVentureIds.has(v.id)) {
         return false;
       }
       if (searchQuery.trim()) {
@@ -239,7 +266,14 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
       }
       return true;
     });
-  }, [portfolioVentures, selectedStageFilter, searchQuery]);
+  }, [
+    portfolioVentures,
+    selectedStageFilter,
+    selectedStatusFilter,
+    searchQuery,
+    inactiveVentureIds,
+    pendingEvidenceVentureIds,
+  ]);
 
   // Inspecting Venture Detail
   const inspectedVenture: Venture | null = useMemo(() => {
@@ -254,10 +288,22 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }, [inspectingVentureId, workspace.tasks]);
 
+  const inspectedMilestones: Milestone[] = useMemo(() => {
+    if (!inspectingVentureId) return [];
+    return workspace.milestones
+      .filter((m) => m.ventureId === inspectingVentureId)
+      .sort((a, b) => a.stageIndex - b.stageIndex);
+  }, [inspectingVentureId, workspace.milestones]);
+
   const inspectedEvidence: Evidence[] = useMemo(() => {
     if (!inspectingVentureId) return [];
     return workspace.evidence.filter((e) => e.ventureId === inspectingVentureId);
   }, [inspectingVentureId, workspace.evidence]);
+
+  const inspectedCompanyDocs: CompanyDocument[] = useMemo(() => {
+    if (!inspectingVentureId) return [];
+    return (workspace.companyDocuments || []).filter((d) => d.ventureId === inspectingVentureId);
+  }, [inspectingVentureId, workspace.companyDocuments]);
 
   const inspectedExpenses: Expense[] = useMemo(() => {
     if (!inspectingVentureId) return [];
@@ -303,15 +349,16 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
     if (!editingVentureId || !onUpdateVentureDetails) return;
     setIsSavingEdit(true);
     setEditSuccessMsg(null);
+    setEditErrorMsg(null);
     try {
       await onUpdateVentureDetails(editingVentureId, editFormData);
       setEditSuccessMsg('Venture updated live across workspace and database.');
       setTimeout(() => {
         setEditSuccessMsg(null);
         setEditingVentureId(null);
-      }, 1500);
+      }, 1200);
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Could not save venture edits.');
+      setEditErrorMsg(err instanceof Error ? err.message : 'Could not save venture edits.');
     } finally {
       setIsSavingEdit(false);
     }
@@ -351,12 +398,13 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
 
   const handleRunCohortImport = async () => {
     setIsImporting(true);
+    setImportErrorMsg(null);
     try {
       const rows = parseCohortSpreadsheetCsv(csvRawInput);
       const res = await onImportCohortSpreadsheet(rows);
       setImportResult(res);
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Import failed.');
+      setImportErrorMsg(err instanceof Error ? err.message : 'Import failed.');
     } finally {
       setIsImporting(false);
     }
@@ -942,7 +990,7 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
                 ) : (
                   <div className="mt-3 divide-y divide-[#F5F2FF]">
                     {invitations.map((inv: Invitation) => {
-                      const shareUrl = `${typeof window !== 'undefined' ? window.location.origin : ''}/?invite=${inv.token}`;
+                      const shareUrl = buildInviteUrl(inv.token);
                       return (
                         <div
                           key={inv.id}
@@ -981,13 +1029,18 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
                             <button
                               type="button"
                               onClick={async () => {
-                                await navigator.clipboard.writeText(shareUrl);
-                                alert('Invite link copied to clipboard!');
+                                try {
+                                  await navigator.clipboard.writeText(shareUrl);
+                                  setCopiedInviteId(inv.id);
+                                  setTimeout(() => setCopiedInviteId(null), 2000);
+                                } catch {
+                                  // ignore clipboard failure
+                                }
                               }}
                               className="inline-flex items-center gap-1 rounded-lg border border-[#DDD6FE] bg-[#FAF8FF] px-2.5 py-1 text-xs font-semibold text-[#5B21B6] hover:bg-[#EDE9FE]"
                             >
-                              <Copy className="h-3 w-3" />
-                              <span>Copy Link</span>
+                              {copiedInviteId === inv.id ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                              <span>{copiedInviteId === inv.id ? 'Copied!' : 'Copy Link'}</span>
                             </button>
                           </div>
                         </div>
@@ -1032,6 +1085,12 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
                     </button>
                   </div>
                 </div>
+
+                {importErrorMsg && (
+                  <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-800">
+                    {importErrorMsg}
+                  </div>
+                )}
 
                 {importResult && (
                   <div className="mt-4 rounded-xl border border-emerald-300 bg-white p-3 text-xs text-emerald-900 space-y-1">
@@ -1111,47 +1170,112 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
           {/* TAB 1: PULSE OVERVIEW */}
           {activeTab === 'pulse' && (
             <div className="space-y-6">
-              {/* Executive Stat Cards */}
+              {/* Executive Stat Cards (Deep-Linked) */}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
-                <div className="rounded-xl border border-[#EAE4F7] bg-white p-3.5 shadow-2xs">
-                  <p className="text-[11px] font-medium text-[#6B6687]">Total Startups</p>
-                  <p className="mt-1 text-2xl font-bold text-[#16132B]">{portfolioVentures.length}</p>
-                  <p className="mt-0.5 text-[10px] text-purple-700">All registered cohorts</p>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedStageFilter('all');
+                    setSelectedStatusFilter('all');
+                    setSearchQuery('');
+                    setActiveTab('ventures');
+                  }}
+                  className="group rounded-xl border border-[#EAE4F7] bg-white p-3.5 text-left shadow-2xs transition-all hover:border-[#6D28D9] hover:bg-[#FAF8FF] cursor-pointer"
+                >
+                  <div className="flex items-center justify-between">
+                    <p className="text-[11px] font-medium text-[#6B6687]">Total Startups</p>
+                    <ChevronRight className="h-3.5 w-3.5 text-[#8B84A8] group-hover:translate-x-0.5 group-hover:text-[#6D28D9] transition-transform" />
+                  </div>
+                  <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#16132B]">{portfolioVentures.length}</p>
+                  <p className="mt-0.5 text-[10px] text-purple-700">View &amp; edit all startups</p>
+                </button>
 
-                <div className="rounded-xl border border-[#EAE4F7] bg-white p-3.5 shadow-2xs">
-                  <p className="text-[11px] font-medium text-[#6B6687]">Check-ins Logged</p>
-                  <p className="mt-1 text-2xl font-bold text-[#6D28D9]">{workspace.checkIns.length}</p>
-                  <p className="mt-0.5 text-[10px] text-[#6B6687]">AI interactions</p>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('conversations')}
+                  className="group rounded-xl border border-[#EAE4F7] bg-white p-3.5 text-left shadow-2xs transition-all hover:border-[#6D28D9] hover:bg-[#FAF8FF] cursor-pointer"
+                >
+                  <div className="flex items-center justify-between">
+                    <p className="text-[11px] font-medium text-[#6B6687]">Check-ins Logged</p>
+                    <ChevronRight className="h-3.5 w-3.5 text-[#8B84A8] group-hover:translate-x-0.5 group-hover:text-[#6D28D9] transition-transform" />
+                  </div>
+                  <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#6D28D9]">{workspace.checkIns.length}</p>
+                  <p className="mt-0.5 text-[10px] text-[#6B6687]">Open conversation ledger</p>
+                </button>
 
-                <div className="rounded-xl border border-[#EAE4F7] bg-white p-3.5 shadow-2xs">
-                  <p className="text-[11px] font-medium text-[#6B6687]">Total Spend</p>
-                  <p className="mt-1 text-2xl font-bold text-emerald-700">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('financials')}
+                  className="group rounded-xl border border-[#EAE4F7] bg-white p-3.5 text-left shadow-2xs transition-all hover:border-emerald-600 hover:bg-emerald-50/40 cursor-pointer"
+                >
+                  <div className="flex items-center justify-between">
+                    <p className="text-[11px] font-medium text-[#6B6687]">Total Spend</p>
+                    <ChevronRight className="h-3.5 w-3.5 text-[#8B84A8] group-hover:translate-x-0.5 group-hover:text-emerald-700 transition-transform" />
+                  </div>
+                  <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-emerald-700">
                     {formatCurrencyInr(totalSpendPaise, currencySymbol)}
                   </p>
-                  <p className="mt-0.5 text-[10px] text-[#6B6687]">{workspace.expenses.length} expenses</p>
-                </div>
+                  <p className="mt-0.5 text-[10px] text-[#6B6687]">{workspace.expenses.length} expenses · Review bills</p>
+                </button>
 
-                <div className="rounded-xl border border-[#EAE4F7] bg-white p-3.5 shadow-2xs">
-                  <p className="text-[11px] font-medium text-[#6B6687]">Attendance Rate</p>
-                  <p className="mt-1 text-2xl font-bold text-[#16132B]">{attendanceStats.ratePct}%</p>
-                  <p className="mt-0.5 text-[10px] text-[#6B6687]">{attendanceStats.total} sessions total</p>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('attendance')}
+                  className="group rounded-xl border border-[#EAE4F7] bg-white p-3.5 text-left shadow-2xs transition-all hover:border-[#6D28D9] hover:bg-[#FAF8FF] cursor-pointer"
+                >
+                  <div className="flex items-center justify-between">
+                    <p className="text-[11px] font-medium text-[#6B6687]">Attendance Rate</p>
+                    <ChevronRight className="h-3.5 w-3.5 text-[#8B84A8] group-hover:translate-x-0.5 group-hover:text-[#6D28D9] transition-transform" />
+                  </div>
+                  <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#16132B]">{attendanceStats.ratePct}%</p>
+                  <p className="mt-0.5 text-[10px] text-[#6B6687]">{attendanceStats.total} sessions · View logs</p>
+                </button>
 
-                <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3.5 shadow-2xs">
-                  <p className="text-[11px] font-medium text-amber-900">Pending Reviews</p>
-                  <p className="mt-1 text-2xl font-bold text-amber-900">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (pendingStageGates.length + pendingEvidence.length > 0) {
+                      setSelectedStageFilter('all');
+                      setSelectedStatusFilter('pending_review');
+                      setSearchQuery('');
+                      setActiveTab('ventures');
+                    } else if (pendingFinancials.length > 0) {
+                      setActiveTab('financials');
+                    } else {
+                      setSelectedStageFilter('all');
+                      setSelectedStatusFilter('all');
+                      setActiveTab('ventures');
+                    }
+                  }}
+                  className="group rounded-xl border border-amber-200 bg-amber-50/60 p-3.5 text-left shadow-2xs transition-all hover:border-amber-500 hover:bg-amber-50 cursor-pointer"
+                >
+                  <div className="flex items-center justify-between">
+                    <p className="text-[11px] font-medium text-amber-900">Pending Reviews</p>
+                    <ChevronRight className="h-3.5 w-3.5 text-amber-700 group-hover:translate-x-0.5 transition-transform" />
+                  </div>
+                  <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-amber-900">
                     {pendingStageGates.length + pendingEvidence.length + pendingFinancials.length}
                   </p>
-                  <p className="mt-0.5 text-[10px] text-amber-800">Gates, evidence & spend</p>
-                </div>
+                  <p className="mt-0.5 text-[10px] text-amber-800">Gates, evidence &amp; spend</p>
+                </button>
 
-                <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-3.5 shadow-2xs">
-                  <p className="text-[11px] font-medium text-rose-900">Inactive &gt; 7 Days</p>
-                  <p className="mt-1 text-2xl font-bold text-rose-900">{inactiveVentures.length}</p>
-                  <p className="mt-0.5 text-[10px] text-rose-800">Need facilitator follow-up</p>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedStageFilter('all');
+                    setSelectedStatusFilter('inactive');
+                    setSearchQuery('');
+                    setActiveTab('ventures');
+                  }}
+                  className="group rounded-xl border border-rose-200 bg-rose-50/60 p-3.5 text-left shadow-2xs transition-all hover:border-rose-500 hover:bg-rose-50 cursor-pointer"
+                >
+                  <div className="flex items-center justify-between">
+                    <p className="text-[11px] font-medium text-rose-900">Inactive &gt; 7 Days</p>
+                    <ChevronRight className="h-3.5 w-3.5 text-rose-700 group-hover:translate-x-0.5 transition-transform" />
+                  </div>
+                  <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-rose-900">{inactiveVentures.length}</p>
+                  <p className="mt-0.5 text-[10px] text-rose-800">Filter inactive startups</p>
+                </button>
               </div>
 
               {/* Inactive Startups Alert (if any) */}
@@ -1169,22 +1293,36 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
                         key={v.id}
                         className="flex items-center justify-between rounded-lg bg-white p-2.5 border border-rose-200/80 text-xs shadow-2xs"
                       >
-                        <div>
-                          <p className="font-semibold text-[#16132B]">{v.name}</p>
-                          <p className="text-[11px] text-[#6B6687]">
+                        <div className="min-w-0 pr-2">
+                          <p className="font-semibold text-[#16132B] truncate">{v.name}</p>
+                          <p className="text-[11px] text-[#6B6687] truncate">
                             {v.founderName || 'Founder'} · {v.stageName}
                           </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setInspectingVentureId(v.id);
-                            setActiveTab('ventures');
-                          }}
-                          className="rounded-md bg-rose-100 px-2 py-1 text-[11px] font-semibold text-rose-800 hover:bg-rose-200"
-                        >
-                          Inspect
-                        </button>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {onUpdateVentureDetails && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveTab('ventures');
+                                handleStartEdit(v);
+                              }}
+                              className="rounded-md border border-[#DDD6FE] bg-[#FAF8FF] px-2 py-1 text-[11px] font-semibold text-[#5B21B6] hover:bg-[#EDE9FE]"
+                            >
+                              Edit
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setInspectingVentureId(v.id);
+                              setActiveTab('ventures');
+                            }}
+                            className="rounded-md bg-rose-100 px-2 py-1 text-[11px] font-semibold text-rose-800 hover:bg-rose-200"
+                          >
+                            Inspect
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -1193,12 +1331,15 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
 
               {/* Stage Distribution & Recent Activity Ledger */}
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-                {/* Stage Distribution */}
+                {/* Stage Distribution (Clickable stage filters) */}
                 <div className="rounded-2xl border border-[#EAE4F7] bg-white p-5 shadow-2xs">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#6B6687]">
-                    Startup Lifecycle Distribution
-                  </h3>
-                  <div className="mt-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#6B6687]">
+                      Startup Lifecycle Distribution
+                    </h3>
+                    <span className="text-[10.5px] text-[#8B84A8]">Click any stage to filter</span>
+                  </div>
+                  <div className="mt-4 space-y-2">
                     {[
                       { index: 1, name: 'Idea & Discovery' },
                       { index: 2, name: 'Seed Stage' },
@@ -1210,12 +1351,22 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
                       const count = portfolioVentures.filter((v) => v.stageIndex === st.index).length;
                       const pct = portfolioVentures.length ? Math.round((count / portfolioVentures.length) * 100) : 0;
                       return (
-                        <div key={st.index} className="space-y-1">
+                        <button
+                          key={st.index}
+                          type="button"
+                          onClick={() => {
+                            setSelectedStageFilter(st.index);
+                            setSelectedStatusFilter('all');
+                            setSearchQuery('');
+                            setActiveTab('ventures');
+                          }}
+                          className="w-full rounded-lg p-1.5 -mx-1.5 space-y-1 text-left transition-colors hover:bg-[#FAF8FF] cursor-pointer"
+                        >
                           <div className="flex justify-between text-xs">
                             <span className="font-medium text-[#16132B]">
                               Stage {st.index}: {st.name}
                             </span>
-                            <span className="text-[#6B6687]">
+                            <span className="font-mono tabular-nums text-[#6B6687]">
                               {count} ({pct}%)
                             </span>
                           </div>
@@ -1225,13 +1376,13 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
                               style={{ width: `${pct}%` }}
                             />
                           </div>
-                        </div>
+                        </button>
                       );
                     })}
                   </div>
                 </div>
 
-                {/* Live Activity & Audit Stream */}
+                {/* Live Activity & Audit Stream (Clickable rows) */}
                 <div className="rounded-2xl border border-[#EAE4F7] bg-white p-5 shadow-2xs">
                   <div className="flex items-center justify-between">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-[#6B6687]">
@@ -1246,37 +1397,53 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
                     </button>
                   </div>
                   <div className="mt-4 space-y-2.5">
-                    {workspace.auditLogs.slice(0, 8).map((aud: AuditLog) => {
-                      const vName = portfolioVentures.find((v) => v.id === aud.ventureId)?.name || 'Venture';
-                      return (
-                        <div
-                          key={aud.id}
-                          className="flex items-start justify-between rounded-lg border border-[#F3EEFC] bg-[#FAF8FF] p-2.5 text-xs"
-                        >
-                          <div className="min-w-0 pr-2">
-                            <p className="font-semibold text-[#16132B] truncate">{aud.summary}</p>
-                            <div className="mt-0.5 flex items-center gap-1.5 text-[10.5px] text-[#6B6687]">
-                              <span className="font-medium text-[#5B21B6]">{aud.actorRole || 'system'}</span>
-                              <span>·</span>
-                              <span className="font-medium text-[#16132B]">{vName}</span>
-                              <span>·</span>
-                              <span>{new Date(aud.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                            </div>
-                          </div>
-                          <span
-                            className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold shrink-0 ${
-                              aud.status === 'executed'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : aud.status === 'reverted'
-                                  ? 'bg-rose-100 text-rose-800'
-                                  : 'bg-amber-100 text-amber-800'
-                            }`}
+                    {workspace.auditLogs.length === 0 ? (
+                      <p className="text-xs text-[#6B6687]">No audit actions recorded yet.</p>
+                    ) : (
+                      workspace.auditLogs.slice(0, 8).map((aud: AuditLog) => {
+                        const matchedVenture = portfolioVentures.find((v) => v.id === aud.ventureId);
+                        const vName = matchedVenture?.name || 'Venture';
+                        return (
+                          <button
+                            key={aud.id}
+                            type="button"
+                            onClick={() => {
+                              if (matchedVenture) {
+                                setInspectingVentureId(matchedVenture.id);
+                                setActiveTab('ventures');
+                              } else {
+                                setActiveTab('conversations');
+                              }
+                            }}
+                            className="w-full flex items-start justify-between rounded-lg border border-[#F3EEFC] bg-[#FAF8FF] p-2.5 text-left text-xs transition-colors hover:border-[#C4B5FD] hover:bg-[#F5F2FF] cursor-pointer"
                           >
-                            {aud.status}
-                          </span>
-                        </div>
-                      );
-                    })}
+                            <div className="min-w-0 pr-2">
+                              <p className="font-semibold text-[#16132B] truncate">{aud.summary}</p>
+                              <div className="mt-0.5 flex items-center gap-1.5 text-[10.5px] text-[#6B6687]">
+                                <span className="font-medium text-[#5B21B6]">{aud.actorRole || 'system'}</span>
+                                <span>·</span>
+                                <span className="font-medium text-[#16132B]">{vName}</span>
+                                <span>·</span>
+                                <span className="font-mono tabular-nums">
+                                  {new Date(aud.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                </span>
+                              </div>
+                            </div>
+                            <span
+                              className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold shrink-0 ${
+                                aud.status === 'executed'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : aud.status === 'reverted'
+                                    ? 'bg-rose-100 text-rose-800'
+                                    : 'bg-amber-100 text-amber-800'
+                              }`}
+                            >
+                              {aud.status}
+                            </span>
+                          </button>
+                        );
+                      })
+                    )}
                   </div>
                 </div>
               </div>
@@ -1299,8 +1466,19 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
                   />
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Filter className="h-4 w-4 text-[#6B6687]" />
+                  <select
+                    value={selectedStatusFilter}
+                    onChange={(e) =>
+                      setSelectedStatusFilter(e.target.value as 'all' | 'pending_review' | 'inactive')
+                    }
+                    className="rounded-lg border border-[#EAE4F7] bg-[#FAF8FF] px-2.5 py-1.5 text-xs font-semibold text-[#16132B] outline-none focus:border-[#6D28D9]"
+                  >
+                    <option value="all">All Statuses</option>
+                    <option value="pending_review">Pending Reviews</option>
+                    <option value="inactive">Inactive &gt; 7 Days ({inactiveVentures.length})</option>
+                  </select>
                   <select
                     value={selectedStageFilter}
                     onChange={(e) =>
@@ -1309,13 +1487,26 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
                     className="rounded-lg border border-[#EAE4F7] bg-[#FAF8FF] px-2.5 py-1.5 text-xs font-semibold text-[#16132B] outline-none focus:border-[#6D28D9]"
                   >
                     <option value="all">All Stages ({portfolioVentures.length})</option>
-                    <option value={1}>Stage 1: Idea & Discovery</option>
+                    <option value={1}>Stage 1: Idea &amp; Discovery</option>
                     <option value={2}>Stage 2: Seed Stage</option>
                     <option value={3}>Stage 3: Series A</option>
                     <option value={4}>Stage 4: Series B</option>
                     <option value={5}>Stage 5: Series C</option>
                     <option value={6}>Stage 6: IPO Readiness</option>
                   </select>
+                  {(selectedStageFilter !== 'all' || selectedStatusFilter !== 'all' || searchQuery.trim()) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedStageFilter('all');
+                        setSelectedStatusFilter('all');
+                        setSearchQuery('');
+                      }}
+                      className="rounded-lg border border-[#DDD6FE] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#5B21B6] hover:bg-[#FAF8FF]"
+                    >
+                      Reset
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -1333,15 +1524,23 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
                       className="flex flex-col justify-between rounded-2xl border border-[#EAE4F7] bg-white p-4 shadow-2xs hover:border-[#C4B5FD] transition-colors"
                     >
                       <div className="space-y-2">
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <h4 className="text-sm font-bold text-[#16132B]">{v.name}</h4>
-                            <p className="text-[11px] text-[#6B6687]">{v.tagline}</p>
+                        <button
+                          type="button"
+                          onClick={() => setInspectingVentureId(v.id)}
+                          className="w-full text-left group cursor-pointer"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <h4 className="text-sm font-bold text-[#16132B] group-hover:text-[#5B21B6] transition-colors truncate">
+                                {v.name}
+                              </h4>
+                              <p className="text-[11px] text-[#6B6687] line-clamp-2">{v.tagline}</p>
+                            </div>
+                            <span className="rounded-md bg-[#EDE9FE] px-2 py-0.5 text-[10.5px] font-semibold text-[#5B21B6] shrink-0">
+                              Stage {v.stageIndex}
+                            </span>
                           </div>
-                          <span className="rounded-full bg-[#EDE9FE] px-2 py-0.5 text-[10.5px] font-semibold text-[#5B21B6]">
-                            Stage {v.stageIndex}
-                          </span>
-                        </div>
+                        </button>
 
                         <div className="rounded-lg bg-[#FAF8FF] p-2.5 text-xs space-y-1">
                           <p className="text-[#524C6B]">
@@ -1465,6 +1664,11 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
                           <span>{editSuccessMsg}</span>
                         </div>
                       )}
+                      {editErrorMsg && (
+                        <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-rose-800 font-semibold">
+                          {editErrorMsg}
+                        </div>
+                      )}
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
@@ -1507,10 +1711,10 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
                               const names = {
                                 1: 'Idea & Discovery',
                                 2: 'Seed Stage',
-                                3: 'Series A',
-                                4: 'Series B',
-                                5: 'Series C',
-                                6: 'IPO Readiness',
+                                3: 'Series A / Early Growth',
+                                4: 'Series B / Expansion',
+                                5: 'Series C and Beyond',
+                                6: 'IPO Readiness and Public Listing',
                               } as const;
                               setEditFormData((prev) => ({
                                 ...prev,
@@ -1607,7 +1811,7 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
                 </div>
               )}
 
-              {/* Startup Dossier Modal / Side Inspection */}
+              {/* Startup Dossier Modal / Full Inspection & In-Place Editing */}
               {inspectedVenture && (
                 <div
                   role="dialog"
@@ -1615,17 +1819,37 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
                   className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-xs"
                 >
                   <div className="relative flex max-h-[90vh] w-full max-w-4xl flex-col rounded-2xl bg-white shadow-2xl">
-                    <div className="flex items-center justify-between border-b border-[#EAE4F7] px-6 py-4">
-                      <div>
-                        <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EAE4F7] px-6 py-4">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
                           <h3 className="text-base font-bold text-[#16132B]">{inspectedVenture.name}</h3>
-                          <span className="rounded-full bg-[#EDE9FE] px-2 py-0.5 text-xs font-semibold text-[#5B21B6]">
+                          <span className="rounded-md bg-[#EDE9FE] px-2 py-0.5 text-xs font-semibold text-[#5B21B6]">
                             Stage {inspectedVenture.stageIndex} · {inspectedVenture.stageName}
                           </span>
                         </div>
-                        <p className="text-xs text-[#6B6687]">{inspectedVenture.tagline}</p>
+                        <p className="text-xs text-[#6B6687] mt-0.5">{inspectedVenture.tagline}</p>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        {onOpenVenturePitchDeck && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenVenturePitchDeck(inspectedVenture.id)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#DDD6FE] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#5B21B6] hover:bg-[#F5F2FF] transition-colors"
+                          >
+                            <Presentation className="h-3.5 w-3.5" />
+                            <span>Pitch Deck</span>
+                          </button>
+                        )}
+                        {onOpenVentureVault && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenVentureVault(inspectedVenture.id)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#DDD6FE] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#5B21B6] hover:bg-[#F5F2FF] transition-colors"
+                          >
+                            <FolderLock className="h-3.5 w-3.5" />
+                            <span>Profile &amp; Vault</span>
+                          </button>
+                        )}
                         {onUpdateVentureDetails && (
                           <button
                             type="button"
@@ -1648,9 +1872,9 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
 
                     <div className="flex-1 overflow-y-auto p-6 space-y-6">
                       {/* Summary Grid */}
-                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 rounded-xl bg-[#FAF8FF] p-3 border border-[#EAE4F7] text-xs">
+                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 rounded-xl bg-[#FAF8FF] p-3.5 border border-[#EAE4F7] text-xs">
                         <div>
-                          <p className="text-[11px] text-[#6B6687]">Founder</p>
+                          <p className="text-[11px] text-[#6B6687]">Founder / Lead</p>
                           <p className="font-semibold text-[#16132B]">{inspectedVenture.founderName || 'Founder'}</p>
                         </div>
                         <div>
@@ -1659,34 +1883,236 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
                         </div>
                         <div>
                           <p className="text-[11px] text-[#6B6687]">Discovery Interviews</p>
-                          <p className="font-semibold text-[#16132B]">{inspectedVenture.customerDiscoveryCount}</p>
+                          <p className="font-mono font-semibold tabular-nums text-[#16132B]">
+                            {inspectedVenture.customerDiscoveryCount}
+                          </p>
                         </div>
                         <div>
                           <p className="text-[11px] text-[#6B6687]">Product Progress</p>
-                          <p className="font-semibold text-[#16132B]">{inspectedVenture.productProgressPct}%</p>
+                          <p className="font-mono font-semibold tabular-nums text-[#16132B]">
+                            {inspectedVenture.productProgressPct}%
+                          </p>
                         </div>
                       </div>
 
-                      {/* Tasks Section */}
+                      {/* Problem, Solution & Drive Folder */}
+                      {(inspectedVenture.problemStatement ||
+                        inspectedVenture.solutionStatement ||
+                        inspectedVenture.googleDriveLink) && (
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 text-xs">
+                          {inspectedVenture.problemStatement && (
+                            <div className="rounded-xl border border-[#EAE4F7] bg-white p-3">
+                              <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#6B6687]">
+                                Problem Statement
+                              </p>
+                              <p className="mt-1 text-[#16132B] leading-relaxed">
+                                {inspectedVenture.problemStatement}
+                              </p>
+                            </div>
+                          )}
+                          {inspectedVenture.solutionStatement && (
+                            <div className="rounded-xl border border-[#EAE4F7] bg-white p-3">
+                              <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#6B6687]">
+                                Solution &amp; Vision
+                              </p>
+                              <p className="mt-1 text-[#16132B] leading-relaxed">
+                                {inspectedVenture.solutionStatement}
+                              </p>
+                            </div>
+                          )}
+                          {inspectedVenture.googleDriveLink && (
+                            <div className="sm:col-span-2 flex items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/50 px-3.5 py-2.5">
+                              <div className="min-w-0">
+                                <p className="text-[10.5px] font-bold uppercase tracking-wider text-indigo-900">
+                                  Google Drive Folder (Default Access: thiyagarajanpraveen@gmail.com)
+                                </p>
+                                <p className="truncate font-mono text-[11px] text-indigo-700 mt-0.5">
+                                  {inspectedVenture.googleDriveLink}
+                                </p>
+                              </div>
+                              <a
+                                href={inspectedVenture.googleDriveLink}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-indigo-700"
+                              >
+                                <span>Open Drive</span>
+                                <ExternalLink className="h-3 w-3" />
+                              </a>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Stage Gate Review Action Banner (if pending) */}
+                      {inspectedVenture.stageGateStatus === 'pending_review' && (
+                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs">
+                          <div>
+                            <p className="font-bold text-amber-950">Stage Gate Advancement Requested</p>
+                            <p className="text-[11px] text-amber-800">
+                              Approve to advance {inspectedVenture.name} to Stage {inspectedVenture.stageIndex + 1}.
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => onReviewStageGate('approved', inspectedVenture.id)}
+                              className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                            >
+                              Approve Gate
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => onReviewStageGate('rejected', inspectedVenture.id)}
+                              className="rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-60"
+                            >
+                              Return
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Milestones Section (Interactive Toggle) */}
                       <div>
-                        <h4 className="text-xs font-bold uppercase tracking-wider text-[#6B6687]">
-                          Tasks ({inspectedTasks.length})
-                        </h4>
+                        <div className="flex items-center justify-between">
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-[#6B6687]">
+                            Milestones ({inspectedMilestones.filter((m) => m.status === 'completed').length}/
+                            {inspectedMilestones.length})
+                          </h4>
+                          <span className="text-[10.5px] text-[#8B84A8]">Click to toggle completion</span>
+                        </div>
+                        <div className="mt-2 space-y-1.5 max-h-48 overflow-y-auto">
+                          {inspectedMilestones.length === 0 ? (
+                            <p className="text-xs text-[#6B6687]">No milestones configured yet.</p>
+                          ) : (
+                            inspectedMilestones.map((m) => (
+                              <button
+                                key={m.id}
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => onToggleMilestone(m.id)}
+                                className="flex w-full items-center justify-between gap-2 rounded-lg border border-[#F3EEFC] bg-[#FAF8FF] p-2 text-left text-xs hover:border-[#C4B5FD] hover:bg-[#F5F2FF] transition-colors disabled:opacity-60"
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  {m.status === 'completed' ? (
+                                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                                  ) : (
+                                    <Circle className="h-4 w-4 shrink-0 text-[#8B84A8]" />
+                                  )}
+                                  <span
+                                    className={`truncate ${
+                                      m.status === 'completed'
+                                        ? 'line-through text-[#6B6687]'
+                                        : 'font-medium text-[#16132B]'
+                                    }`}
+                                  >
+                                    {m.title}
+                                  </span>
+                                </div>
+                                <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-[#5B21B6] border border-[#EAE4F7] shrink-0">
+                                  Stage {m.stageIndex} · {m.status}
+                                </span>
+                              </button>
+                            ))
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Tasks Section (Interactive Toggle) */}
+                      <div>
+                        <div className="flex items-center justify-between">
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-[#6B6687]">
+                            Tasks ({inspectedTasks.length})
+                          </h4>
+                          <span className="text-[10.5px] text-[#8B84A8]">Click to toggle status</span>
+                        </div>
                         <div className="mt-2 space-y-1.5 max-h-48 overflow-y-auto">
                           {inspectedTasks.length === 0 ? (
                             <p className="text-xs text-[#6B6687]">No tasks recorded yet.</p>
                           ) : (
                             inspectedTasks.map((t) => (
-                              <div
+                              <button
                                 key={t.id}
-                                className="flex items-center justify-between rounded-lg border border-[#F3EEFC] bg-[#FAF8FF] p-2 text-xs"
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => onToggleTask(t.id)}
+                                className="flex w-full items-center justify-between gap-2 rounded-lg border border-[#F3EEFC] bg-[#FAF8FF] p-2 text-left text-xs hover:border-[#C4B5FD] hover:bg-[#F5F2FF] transition-colors disabled:opacity-60"
                               >
-                                <span className={t.status === 'done' ? 'line-through text-[#6B6687]' : 'text-[#16132B]'}>
-                                  {t.title}
-                                </span>
-                                <span className="rounded bg-white px-1.5 py-0.5 text-[10px] text-[#6B6687] border border-[#EAE4F7]">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  {t.status === 'done' ? (
+                                    <CheckCircle2 className="h-4 w-4 shrink-0 text-[#6D28D9]" />
+                                  ) : (
+                                    <Circle className="h-4 w-4 shrink-0 text-[#8B84A8]" />
+                                  )}
+                                  <span
+                                    className={`truncate ${
+                                      t.status === 'done' ? 'line-through text-[#6B6687]' : 'text-[#16132B]'
+                                    }`}
+                                  >
+                                    {t.title}
+                                  </span>
+                                </div>
+                                <span className="rounded bg-white px-1.5 py-0.5 text-[10px] text-[#6B6687] border border-[#EAE4F7] shrink-0">
                                   {t.status}
                                 </span>
+                              </button>
+                            ))
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Company Vault Documents Section */}
+                      <div>
+                        <div className="flex items-center justify-between">
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-[#6B6687]">
+                            Company Vault Documents ({inspectedCompanyDocs.length})
+                          </h4>
+                          {onOpenVentureVault && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenVentureVault(inspectedVenture.id)}
+                              className="text-[11px] font-semibold text-[#6D28D9] hover:underline"
+                            >
+                              + Add / Manage Vault
+                            </button>
+                          )}
+                        </div>
+                        <div className="mt-2 space-y-1.5 max-h-44 overflow-y-auto">
+                          {inspectedCompanyDocs.length === 0 ? (
+                            <p className="text-xs text-[#6B6687]">
+                              No incorporation, IP, or company vault documents uploaded yet.
+                            </p>
+                          ) : (
+                            inspectedCompanyDocs.map((doc) => (
+                              <div
+                                key={doc.id}
+                                className="flex items-center justify-between gap-2 rounded-lg border border-[#F3EEFC] bg-[#FAF8FF] p-2.5 text-xs"
+                              >
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-2">
+                                    <p className="font-semibold text-[#16132B] truncate">{doc.title}</p>
+                                    <span className="rounded bg-[#EDE9FE] px-1.5 py-0.5 text-[10px] font-semibold text-[#5B21B6]">
+                                      {doc.docType}
+                                    </span>
+                                  </div>
+                                  <p className="text-[10.5px] text-[#6B6687] truncate">
+                                    Access: {doc.defaultAccessEmail}
+                                    {doc.notes ? ` · ${doc.notes}` : ''}
+                                  </p>
+                                </div>
+                                {doc.driveUrl && (
+                                  <a
+                                    href={doc.driveUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#DDD6FE] bg-white px-2 py-1 text-[11px] font-semibold text-[#5B21B6] hover:bg-[#EDE9FE]"
+                                  >
+                                    <span>Drive</span>
+                                    <ExternalLink className="h-3 w-3" />
+                                  </a>
+                                )}
                               </div>
                             ))
                           )}
@@ -1696,7 +2122,7 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
                       {/* Evidence Submissions Section */}
                       <div>
                         <h4 className="text-xs font-bold uppercase tracking-wider text-[#6B6687]">
-                          Evidence & Documents ({inspectedEvidence.length})
+                          Evidence &amp; Proof ({inspectedEvidence.length})
                         </h4>
                         <div className="mt-2 space-y-2 max-h-48 overflow-y-auto">
                           {inspectedEvidence.length === 0 ? (
@@ -1705,24 +2131,34 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
                             inspectedEvidence.map((ev) => (
                               <div
                                 key={ev.id}
-                                className="flex items-center justify-between rounded-lg border border-[#F3EEFC] bg-[#FAF8FF] p-2.5 text-xs"
+                                className="flex items-center justify-between gap-2 rounded-lg border border-[#F3EEFC] bg-[#FAF8FF] p-2.5 text-xs"
                               >
-                                <div>
-                                  <p className="font-semibold text-[#16132B]">{ev.title}</p>
+                                <div className="min-w-0">
+                                  <p className="font-semibold text-[#16132B] truncate">{ev.title}</p>
                                   <p className="text-[11px] text-[#6B6687]">{ev.summary}</p>
                                 </div>
-                                <div className="flex items-center gap-1.5">
+                                <div className="flex items-center gap-1.5 shrink-0">
                                   <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#5B21B6] border border-[#EAE4F7]">
                                     {ev.verificationStatus}
                                   </span>
-                                  {ev.verificationStatus === 'pending_verification' && (
+                                  {ev.verificationStatus !== 'verified' && (
                                     <button
                                       type="button"
                                       disabled={isBusy}
                                       onClick={() => onReviewEvidence(ev.id, 'verified')}
-                                      className="rounded bg-emerald-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                                      className="rounded bg-emerald-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
                                     >
                                       Verify
+                                    </button>
+                                  )}
+                                  {ev.verificationStatus === 'pending_verification' && (
+                                    <button
+                                      type="button"
+                                      disabled={isBusy}
+                                      onClick={() => onReviewEvidence(ev.id, 'needs_revision')}
+                                      className="rounded border border-rose-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-60"
+                                    >
+                                      Revise
                                     </button>
                                   )}
                                 </div>
@@ -1744,19 +2180,42 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
                             inspectedExpenses.map((exp) => (
                               <div
                                 key={exp.id}
-                                className="flex items-center justify-between rounded-lg border border-[#F3EEFC] bg-[#FAF8FF] p-2 text-xs"
+                                className="flex items-center justify-between gap-2 rounded-lg border border-[#F3EEFC] bg-[#FAF8FF] p-2 text-xs"
                               >
-                                <div>
-                                  <p className="font-medium text-[#16132B]">{exp.title}</p>
-                                  <p className="text-[10px] text-[#6B6687]">{new Date(exp.createdAt).toLocaleDateString()}</p>
+                                <div className="min-w-0">
+                                  <p className="font-medium text-[#16132B] truncate">{exp.title}</p>
+                                  <p className="text-[10px] text-[#6B6687]">
+                                    {new Date(exp.createdAt).toLocaleDateString()}
+                                  </p>
                                 </div>
-                                <div className="flex items-center gap-2">
-                                  <span className="font-bold text-[#16132B]">
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <span className="font-mono font-bold tabular-nums text-[#16132B]">
                                     {formatCurrencyInr(exp.amountCents, currencySymbol)}
                                   </span>
-                                  <span className="rounded bg-white px-1.5 py-0.5 text-[10px] text-[#6B6687] border border-[#EAE4F7]">
-                                    {exp.approvalStatus}
-                                  </span>
+                                  {exp.approvalStatus === 'pending_human_approval' ? (
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={() => onReviewFinancial('expense', exp.id, 'approved')}
+                                        className="rounded bg-emerald-600 px-2 py-0.5 text-[10.5px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                                      >
+                                        Approve
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={() => onReviewFinancial('expense', exp.id, 'rejected')}
+                                        className="rounded border border-rose-200 bg-white px-2 py-0.5 text-[10.5px] font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-60"
+                                      >
+                                        Reject
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <span className="rounded bg-white px-1.5 py-0.5 text-[10px] text-[#6B6687] border border-[#EAE4F7]">
+                                      {exp.approvalStatus}
+                                    </span>
+                                  )}
                                 </div>
                               </div>
                             ))
@@ -1858,7 +2317,7 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
                     required
                     value={newStaffEmail}
                     onChange={(e) => setNewStaffEmail(e.target.value)}
-                    placeholder="Staff Google email (e.g. mentor@giec.org)"
+                    placeholder="Staff Google email (e.g. mentor@cx.educationally.in)"
                     className="rounded-lg border border-[#EAE4F7] bg-[#FAF8FF] px-3 py-1.5 text-xs text-[#16132B] outline-none focus:border-[#6D28D9]"
                   />
                   <input

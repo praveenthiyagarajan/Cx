@@ -16,7 +16,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { generateInitialPitchDeck } from '../services/ventureRepository';
 import type {
   PitchDeck,
@@ -67,6 +67,13 @@ export const PitchDeckMaker: React.FC<PitchDeckMakerProps> = ({
   const [editedSubtitle, setEditedSubtitle] = useState('');
   const [editedBullets, setEditedBullets] = useState<string[]>([]);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setActiveSlideIndex(0);
+      setIsEditing(false);
+    }
+  }, [open, venture?.id]);
 
   if (!open || !deck) return null;
 
@@ -134,7 +141,7 @@ export const PitchDeckMaker: React.FC<PitchDeckMakerProps> = ({
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex items-center justify-center bg-[#0B0914]/85 backdrop-blur-md p-2 sm:p-6 transition-all ${
+      className={`fixed inset-0 z-[60] flex items-center justify-center bg-[#0B0914]/85 backdrop-blur-md p-2 sm:p-6 transition-all ${
         isFullscreen ? 'p-0' : ''
       }`}
     >

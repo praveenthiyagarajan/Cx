@@ -21,10 +21,9 @@ import {
 } from './lib/exportUtils';
 import { auth, googleProvider } from './lib/firebase';
 import {
-  FOUR_AI_ROLES,
+  canAccessSuperAdminConsole,
   getAllowedRolesForCaller,
   getRoleDefinition,
-  isPrimaryAdminEmail,
   normalizeAssignmentEmail,
   toCanonicalFourRole,
   type CanonicalFourRole,
@@ -38,7 +37,6 @@ import {
   createNewConversationThread,
   createOnboardingWorkspace,
   createVentureRecord,
-  generateInitialPitchDeck,
   importCohortSpreadsheetData,
   loadActiveRolePreference,
   loadFirebaseWorkspace,
@@ -52,6 +50,7 @@ import {
   revertAuditRecord,
   saveActiveRolePreference,
   saveGeneratedReport,
+  savePitchDeck,
   saveProgrammeSettings,
   setFacilitatorActiveVenture,
   switchActiveVenture,
@@ -67,11 +66,7 @@ import {
 } from './services/ventureRepository';
 import type {
   AICheckInResponse,
-  ActiveWorkspaceRole,
-  CohortSpreadsheetRow,
-  CompanyDocumentType,
   PitchDeck,
-  PitchSlide,
   ScopeType,
   SourceChannel,
   Venture,
@@ -224,6 +219,12 @@ function VentureOSApp() {
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [superAdminConsoleOpen, setSuperAdminConsoleOpen] = useState(false);
+  const [pitchDeckOpen, setPitchDeckOpen] = useState(false);
+  const [pitchDeckVentureId, setPitchDeckVentureId] = useState<string | null>(null);
+  const [companyVaultOpen, setCompanyVaultOpen] = useState(false);
+  const [companyVaultTab, setCompanyVaultTab] = useState<'documents' | 'identity'>('documents');
+  const [companyVaultVentureId, setCompanyVaultVentureId] = useState<string | null>(null);
+  const [streakModalOpen, setStreakModalOpen] = useState(false);
   const [pendingTurn, setPendingTurn] = useState<PendingChatTurn | null>(null);
   const [isSubmittingChat, setIsSubmittingChat] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
@@ -251,9 +252,12 @@ function VentureOSApp() {
   }, [firebaseUser?.email, workspace]);
 
   const isSuperAdmin = useMemo(() => {
-    if (!firebaseUser?.email) return false;
-    return isPrimaryAdminEmail(firebaseUser.email) || currentUserAssignment?.role === 'admin';
-  }, [firebaseUser?.email, currentUserAssignment]);
+    return canAccessSuperAdminConsole({
+      email: firebaseUser?.email,
+      emailVerified: firebaseUser?.emailVerified,
+      assignment: currentUserAssignment,
+    });
+  }, [firebaseUser?.email, firebaseUser?.emailVerified, currentUserAssignment]);
 
   const allowedRoles = useMemo(
     () =>
@@ -329,6 +333,23 @@ function VentureOSApp() {
 
         setStaffSelectedVentureId(loaded.facilitatorActiveVentureId ?? null);
         setAuthStatus('authenticated');
+
+        const loginRole =
+          matchedAssignment && matchedAssignment.status === 'active'
+            ? toCanonicalFourRole(matchedAssignment.role)
+            : callerRoles[0] ?? 'founder';
+        logUserSessionEvent('firebase', loaded, {
+          userId: user.uid,
+          userEmail: user.email || '',
+          userName: user.displayName || loaded.founder?.name || 'User',
+          role: loginRole,
+          eventType: 'login',
+          ventureId: loaded.activeVenture?.id,
+          ventureName: loaded.activeVenture?.name,
+          details: 'Signed in via Google Workspace',
+        })
+          .then((res) => setWorkspace(res.nextState))
+          .catch(() => {});
       } catch (err) {
         setAuthError(
           err instanceof Error
@@ -361,6 +382,26 @@ function VentureOSApp() {
 
   const handleSignOut = async () => {
     setDrawerOpen(false);
+    setSuperAdminConsoleOpen(false);
+    setPitchDeckOpen(false);
+    setCompanyVaultOpen(false);
+    setStreakModalOpen(false);
+    if (firebaseUser && workspace) {
+      try {
+        await logUserSessionEvent('firebase', workspace, {
+          userId: firebaseUser.uid,
+          userEmail: firebaseUser.email || '',
+          userName: firebaseUser.displayName || workspace.founder?.name || 'User',
+          role: effectiveRole,
+          eventType: 'logout',
+          ventureId: selectedVenture?.id,
+          ventureName: selectedVenture?.name,
+          details: 'User signed out',
+        });
+      } catch {
+        // Proceed with sign-out even if session log fails
+      }
+    }
     await signOut(auth);
     setWorkspace(null);
     setFirebaseUser(null);
@@ -376,7 +417,7 @@ function VentureOSApp() {
       const created = await createOnboardingWorkspace(
         'firebase',
         firebaseUser.uid,
-        firebaseUser.email || 'founder@campusx.app',
+        firebaseUser.email || 'founder@cx.educationally.in',
         firebaseUser.photoURL ?? undefined,
         input
       );
@@ -723,14 +764,59 @@ function VentureOSApp() {
           )}
         </div>
 
-        {/* Right: Super Admin Access + Account Avatar */}
+        {/* Right: Startup Tools + Super Admin Access + Account Avatar */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {(selectedVenture || workspace.activeVenture || allPortfolioVentures[0]) && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = selectedVenture ?? workspace.activeVenture ?? allPortfolioVentures[0] ?? null;
+                  setPitchDeckVentureId(target?.id ?? null);
+                  setPitchDeckOpen(true);
+                }}
+                title="Open Dynamic Pitch Deck Maker"
+                className="hidden sm:inline-flex h-8 sm:h-8.5 items-center gap-1.5 rounded-lg border border-[#EAE4F7] bg-[#FAF8FF] px-2.5 py-1 text-xs font-semibold text-[#4C1D95] hover:bg-[#EDE9FE] transition-colors whitespace-nowrap shrink-0"
+              >
+                <Presentation className="h-3.5 w-3.5 text-[#6D28D9]" />
+                <span className="hidden lg:inline">Pitch Deck</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const target = selectedVenture ?? workspace.activeVenture ?? allPortfolioVentures[0] ?? null;
+                  setCompanyVaultVentureId(target?.id ?? null);
+                  setCompanyVaultTab('identity');
+                  setCompanyVaultOpen(true);
+                }}
+                title="Startup Profile, Socials & Company Vault"
+                className="hidden sm:inline-flex h-8 sm:h-8.5 items-center gap-1.5 rounded-lg border border-[#EAE4F7] bg-[#FAF8FF] px-2.5 py-1 text-xs font-semibold text-[#4C1D95] hover:bg-[#EDE9FE] transition-colors whitespace-nowrap shrink-0"
+              >
+                <FolderArchive className="h-3.5 w-3.5 text-[#6D28D9]" />
+                <span className="hidden lg:inline">Profile &amp; Vault</span>
+              </button>
+            </>
+          )}
+
+          {effectiveRole === 'founder' && (
+            <button
+              type="button"
+              onClick={() => setStreakModalOpen(true)}
+              title="View & Share Your Builder Streak"
+              className="hidden sm:inline-flex h-8 sm:h-8.5 items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 font-mono text-xs font-bold tabular-nums text-amber-800 hover:bg-amber-100 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Flame className="h-3.5 w-3.5 text-amber-500" />
+              <span>{workspace.founder.streakDays}d</span>
+            </button>
+          )}
+
           {isSuperAdmin && (
             <button
               type="button"
               onClick={() => setSuperAdminConsoleOpen(true)}
               title="Open Super Admin Console (Master Oversight)"
-              className="inline-flex h-8 sm:h-8.5 items-center gap-1.5 rounded-lg bg-[#5B21B6] px-2.5 py-1 text-xs font-bold text-white shadow-xs hover:bg-[#4C1D95] transition-colors"
+              className="inline-flex h-8 sm:h-8.5 items-center gap-1.5 rounded-lg bg-[#5B21B6] px-2.5 py-1 text-xs font-bold text-white shadow-xs hover:bg-[#4C1D95] transition-colors whitespace-nowrap shrink-0"
             >
               <Shield className="h-3.5 w-3.5 text-amber-300" />
               <span className="hidden sm:inline">Super Admin</span>
@@ -741,9 +827,17 @@ function VentureOSApp() {
             type="button"
             onClick={() => setDrawerOpen(true)}
             aria-label="Open account and workspace controls"
-            className="flex h-8 w-8 sm:h-8.5 sm:w-8.5 shrink-0 items-center justify-center rounded-full bg-[#E4DCFC] text-xs font-bold text-[#4C1D95] hover:bg-[#D8CCFA] transition-colors"
+            className="flex h-8 w-8 sm:h-8.5 sm:w-8.5 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#E4DCFC] text-xs font-bold text-[#4C1D95] hover:bg-[#D8CCFA] transition-colors"
           >
-            {userInitial}
+            {workspace.founder.avatarUrl ? (
+              <img
+                src={workspace.founder.avatarUrl}
+                alt={userDisplayName}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              userInitial
+            )}
           </button>
         </div>
       </header>
@@ -878,6 +972,18 @@ function VentureOSApp() {
         isBusy={isBusy}
         isSuperAdmin={isSuperAdmin}
         onOpenSuperAdminConsole={() => setSuperAdminConsoleOpen(true)}
+        onOpenPitchDeck={() => {
+          const target = selectedVenture ?? workspace.activeVenture ?? allPortfolioVentures[0] ?? null;
+          setPitchDeckVentureId(target?.id ?? null);
+          setPitchDeckOpen(true);
+        }}
+        onOpenCompanyVault={(initialTab = 'documents') => {
+          const target = selectedVenture ?? workspace.activeVenture ?? allPortfolioVentures[0] ?? null;
+          setCompanyVaultVentureId(target?.id ?? null);
+          setCompanyVaultTab(initialTab);
+          setCompanyVaultOpen(true);
+        }}
+        onOpenStreakModal={() => setStreakModalOpen(true)}
       />
 
       {isSuperAdmin && (
@@ -944,6 +1050,21 @@ function VentureOSApp() {
           onSaveProgrammeSettings={(input) =>
             runMutation(() => saveProgrammeSettings('firebase', workspace, input))
           }
+          onUpdateVentureDetails={(ventureId, updates) =>
+            runMutation(async () => {
+              const res = await updateVentureDetails('firebase', workspace, ventureId, updates);
+              return res.nextState;
+            })
+          }
+          onOpenVenturePitchDeck={(ventureId) => {
+            setPitchDeckVentureId(ventureId);
+            setPitchDeckOpen(true);
+          }}
+          onOpenVentureVault={(ventureId) => {
+            setCompanyVaultVentureId(ventureId);
+            setCompanyVaultTab('documents');
+            setCompanyVaultOpen(true);
+          }}
           onExportCsv={() => downloadOperationsCsv(workspace)}
           onExportExecutiveBrief={() => downloadExecutiveBriefMarkdown(workspace)}
           activeRole={effectiveRole}
@@ -951,6 +1072,83 @@ function VentureOSApp() {
           isBusy={isBusy}
         />
       )}
+
+      {/* Interactive Dynamic Pitch Deck Maker */}
+      {(() => {
+        const deckVenture =
+          allPortfolioVentures.find((v) => v.id === pitchDeckVentureId) ??
+          selectedVenture ??
+          workspace.activeVenture ??
+          allPortfolioVentures[0] ??
+          null;
+        const matchedDeck: PitchDeck | null = deckVenture
+          ? (workspace.pitchDecks.find((d) => d.ventureId === deckVenture.id) ?? null)
+          : null;
+        return (
+          <PitchDeckMaker
+            open={pitchDeckOpen}
+            onClose={() => setPitchDeckOpen(false)}
+            venture={deckVenture}
+            pitchDeck={matchedDeck}
+            onUpdateDeck={(updatedDeck) =>
+              runMutation(() => savePitchDeck('firebase', workspace, updatedDeck))
+            }
+            isBusy={isBusy}
+          />
+        );
+      })()}
+
+      {/* Startup Profile, Socials & Company Document Vault */}
+      {(() => {
+        const vaultVenture =
+          allPortfolioVentures.find((v) => v.id === companyVaultVentureId) ??
+          selectedVenture ??
+          workspace.activeVenture ??
+          allPortfolioVentures[0] ??
+          null;
+        return (
+          <CompanyVaultModal
+            open={companyVaultOpen}
+            onClose={() => setCompanyVaultOpen(false)}
+            venture={vaultVenture}
+            founder={workspace.founder}
+            documents={workspace.companyDocuments}
+            initialTab={companyVaultTab}
+            onUploadDocument={(input) =>
+              runMutation(async () => {
+                const res = await upsertCompanyDocument('firebase', workspace, {
+                  ...input,
+                  uploadedByUserId: firebaseUser.uid,
+                  uploadedByUserName: userDisplayName,
+                });
+                return res.nextState;
+              })
+            }
+            onUpdateVenture={(ventureId, updates) =>
+              runMutation(async () => {
+                const res = await updateVentureDetails('firebase', workspace, ventureId, updates);
+                return res.nextState;
+              })
+            }
+            onUpdateFounder={(updates) =>
+              runMutation(async () => {
+                const res = await updateFounderProfile('firebase', workspace, updates);
+                return res.nextState;
+              })
+            }
+            isBusy={isBusy}
+          />
+        );
+      })()}
+
+      {/* Shareable Builder Streak Modal (LinkedIn Post & Instagram Story) */}
+      <StreakCelebrationModal
+        open={streakModalOpen}
+        onClose={() => setStreakModalOpen(false)}
+        founder={workspace.founder}
+        venture={selectedVenture ?? workspace.activeVenture}
+        streakDays={Math.max(1, workspace.founder.streakDays)}
+      />
 
       <OfflineIndicator />
     </div>

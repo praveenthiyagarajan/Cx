@@ -118,6 +118,7 @@ export interface Venture {
   tagline: string;
   industry: string;
   problemStatement?: string;
+  solutionStatement?: string;
   stageIndex: VentureStageIndex;
   stageName: VentureStageName;
   stageGateStatus: 'active' | 'pending_review';

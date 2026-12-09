@@ -6,11 +6,15 @@ import {
   Circle,
   Download,
   FileText,
+  Flame,
+  FolderLock,
   LogOut,
   MessageSquare,
   Plus,
+  Presentation,
   Shield,
   SquarePen,
+  UserCircle2,
   Users,
   X,
 } from 'lucide-react';
@@ -91,6 +95,9 @@ interface WorkspaceDrawerProps {
   isBusy: boolean;
   isSuperAdmin?: boolean;
   onOpenSuperAdminConsole?: () => void;
+  onOpenPitchDeck?: () => void;
+  onOpenCompanyVault?: (initialTab?: 'documents' | 'identity') => void;
+  onOpenStreakModal?: () => void;
 }
 
 function isSameCalendarDay(iso: string): boolean {
@@ -135,6 +142,9 @@ export const WorkspaceDrawer: React.FC<WorkspaceDrawerProps> = ({
   isBusy,
   isSuperAdmin,
   onOpenSuperAdminConsole,
+  onOpenPitchDeck,
+  onOpenCompanyVault,
+  onOpenStreakModal,
 }) => {
   const roleDef = getRoleDefinition(role);
   const canManageTeam = Boolean(isSuperAdmin || isPrimaryAdminEmail(userEmail));
@@ -399,6 +409,77 @@ export const WorkspaceDrawer: React.FC<WorkspaceDrawerProps> = ({
               <Shield className="h-4 w-4 text-[#6D28D9]" />
               <span>Super Admin Console</span>
             </button>
+          )}
+
+          {/* Startup Profile, Vault, Pitch Deck & Streak Quick Access */}
+          {(onOpenCompanyVault || onOpenPitchDeck || onOpenStreakModal) && (
+            <section className="space-y-1.5 border-t border-[#F1ECFA] pt-4">
+              <p className="px-1 text-[10px] font-semibold uppercase tracking-wider text-[#8B84A8]">
+                Startup Workspace
+              </p>
+              {onOpenCompanyVault && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenCompanyVault('identity');
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-[#16132B] hover:bg-[#FAF8FF] transition-colors"
+                >
+                  <UserCircle2 className="h-4 w-4 shrink-0 text-[#6D28D9]" />
+                  <span className="truncate">Startup Profile &amp; Socials</span>
+                </button>
+              )}
+              {onOpenCompanyVault && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenCompanyVault('documents');
+                  }}
+                  className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-[#16132B] hover:bg-[#FAF8FF] transition-colors"
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <FolderLock className="h-4 w-4 shrink-0 text-[#6D28D9]" />
+                    <span className="truncate">Company Document Vault</span>
+                  </span>
+                  <span className="rounded bg-[#EDE9FE] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#5B21B6]">
+                    {workspace.companyDocuments.length}
+                  </span>
+                </button>
+              )}
+              {onOpenPitchDeck && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenPitchDeck();
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-[#16132B] hover:bg-[#FAF8FF] transition-colors"
+                >
+                  <Presentation className="h-4 w-4 shrink-0 text-[#6D28D9]" />
+                  <span className="truncate">Pitch Deck Maker</span>
+                </button>
+              )}
+              {onOpenStreakModal && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenStreakModal();
+                  }}
+                  className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-[#16132B] hover:bg-[#FAF8FF] transition-colors"
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Flame className="h-4 w-4 shrink-0 text-amber-500" />
+                    <span className="truncate">Builder Streak &amp; Share</span>
+                  </span>
+                  <span className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-800">
+                    {workspace.founder?.streakDays ?? 0}d
+                  </span>
+                </button>
+              )}
+            </section>
           )}
 
           {/* Recent Chats History (ChatGPT Style) */}

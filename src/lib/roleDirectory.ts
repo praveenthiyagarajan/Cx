@@ -1,6 +1,6 @@
 import type { ActiveWorkspaceRole, RoleAssignment } from '../types/ventureos';
 
-export const PRIMARY_ADMIN_EMAIL = 'campusx.business@gmail.com';
+export const PRIMARY_ADMIN_EMAIL = 'thiyagarajanpraveen@gmail.com';
 
 export type CanonicalFourRole = 'founder' | 'facilitator' | 'operations' | 'ceo';
 
@@ -175,6 +175,36 @@ export const SUPER_ADMIN_EMAILS = [
 export function isPrimaryAdminEmail(email: string | null | undefined): boolean {
   const norm = normalizeAssignmentEmail(email);
   return SUPER_ADMIN_EMAILS.includes(norm);
+}
+
+const DESIGNATED_CONSOLE_STAFF_ROLES: ReadonlySet<string> = new Set([
+  'admin',
+  'ceo',
+  'facilitator',
+  'operations',
+]);
+
+export function canAccessSuperAdminConsole(options: {
+  email?: string | null;
+  emailVerified?: boolean;
+  assignment?: RoleAssignment | null;
+}): boolean {
+  const normalized = normalizeAssignmentEmail(options.email);
+  if (!normalized || options.emailVerified === false) {
+    return false;
+  }
+  if (isPrimaryAdminEmail(normalized)) {
+    return true;
+  }
+  if (
+    options.assignment &&
+    options.assignment.status === 'active' &&
+    normalizeAssignmentEmail(options.assignment.email) === normalized &&
+    DESIGNATED_CONSOLE_STAFF_ROLES.has(options.assignment.role)
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export function getRoleLabel(role: ActiveWorkspaceRole): string {
