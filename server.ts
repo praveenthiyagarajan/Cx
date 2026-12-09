@@ -636,6 +636,10 @@ const FIREBASE_AUTH_HOP_BY_HOP_HEADERS = new Set([
   'host',
   'content-length',
   'accept-encoding',
+  'x-forwarded-host',
+  'x-forwarded-for',
+  'x-forwarded-proto',
+  'forwarded',
 ]);
 
 async function readRawRequestBody(req: express.Request, maxBytes = 1024 * 1024): Promise<Buffer> {
@@ -762,6 +766,20 @@ export function createApp(deps?: ServerDependencies): express.Express {
       }
 
       const responseBuffer = Buffer.from(await upstreamRes.arrayBuffer());
+      if (isInitJson && upstreamRes.status === 200) {
+        const requestHost = (req.hostname || '').trim().toLowerCase();
+        if (requestHost === APP_DOMAIN || requestHost === `www.${APP_DOMAIN}`) {
+          try {
+            const parsed = JSON.parse(responseBuffer.toString('utf8')) as Record<string, unknown>;
+            parsed.authDomain = requestHost;
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.send(JSON.stringify(parsed));
+            return;
+          } catch {
+            // fall through and return original upstream payload
+          }
+        }
+      }
       res.send(responseBuffer);
     } catch (err) {
       console.error(

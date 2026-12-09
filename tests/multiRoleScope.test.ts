@@ -1780,10 +1780,21 @@ test('33. Custom Firebase authDomain activates on cx.educationally.in and /__/au
   assert.equal(resolveFirebaseAuthDomain(defaultDomain, 'localhost'), defaultDomain);
 
   const requestedUrls: string[] = [];
+  const forwardedHeadersList: Array<Record<string, string>> = [];
   const app = createApp({
-    proxyFetchFn: (async (input: string | URL | Request) => {
+    proxyFetchFn: (async (input: string | URL | Request, init?: RequestInit) => {
       const target = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       requestedUrls.push(target);
+      forwardedHeadersList.push((init?.headers as Record<string, string>) || {});
+      if (target.includes('/__/firebase/init.json')) {
+        return new Response(
+          JSON.stringify({ apiKey: 'test', authDomain: defaultDomain, projectId: 'gen-lang-client-0113192185' }),
+          {
+            status: 200,
+            headers: { 'content-type': 'application/json; charset=utf-8' },
+          }
+        );
+      }
       return new Response('<html>auth-handler-ok</html>', {
         status: 200,
         headers: { 'content-type': 'text/html; charset=utf-8' },
@@ -1792,20 +1803,27 @@ test('33. Custom Firebase authDomain activates on cx.educationally.in and /__/au
   });
 
   await withTestServer(app, async (baseUrl) => {
-    const handlerRes = await fetch(`${baseUrl}/__/auth/handler?apiKey=test&providerId=google.com`);
+    const handlerRes = await fetch(`${baseUrl}/__/auth/handler?apiKey=test&providerId=google.com`, {
+      headers: { 'X-Forwarded-Host': 'cx.educationally.in' },
+    });
     assert.equal(handlerRes.status, 200);
     assert.equal(await handlerRes.text(), '<html>auth-handler-ok</html>');
     assert.equal(
       requestedUrls[0],
       'https://gen-lang-client-0113192185.firebaseapp.com/__/auth/handler?apiKey=test&providerId=google.com'
     );
+    assert.equal(forwardedHeadersList[0]['x-forwarded-host'], undefined);
 
-    const initRes = await fetch(`${baseUrl}/__/firebase/init.json`);
+    const initRes = await fetch(`${baseUrl}/__/firebase/init.json`, {
+      headers: { 'X-Forwarded-Host': 'cx.educationally.in' },
+    });
     assert.equal(initRes.status, 200);
     assert.equal(
       requestedUrls[1],
       'https://gen-lang-client-0113192185.firebaseapp.com/__/firebase/init.json'
     );
+    const initJson = (await initRes.json()) as { authDomain?: string };
+    assert.equal(initJson.authDomain, 'cx.educationally.in');
 
     const badMethodRes = await fetch(`${baseUrl}/__/auth/handler`, { method: 'DELETE' });
     assert.equal(badMethodRes.status, 405);
