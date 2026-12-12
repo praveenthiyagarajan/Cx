@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
+import { buildApiUrl, parseApiJson } from '../lib/apiClient';
 import { BLUEPRINT_LIMITS } from '../lib/validation';
 import type { AttachmentKind, AuthMode } from '../types/ventureos';
 
@@ -206,12 +207,15 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           const headers: Record<string, string> = { 'Content-Type': 'application/json' };
           if (token) headers.Authorization = `Bearer ${token}`;
 
-          const resp = await fetch('/api/ai/transcribe', {
+          const resp = await fetch(buildApiUrl('/api/ai/transcribe'), {
             method: 'POST',
             headers,
             body: JSON.stringify({ audioBase64: base64Audio, mimeType }),
           });
-          const data = (await resp.json()) as { transcript?: string; error?: string };
+          const data = await parseApiJson<{ transcript?: string; error?: string }>(
+            resp,
+            'Voice transcription failed.'
+          );
           if (!resp.ok || !data.transcript) {
             throw new Error(data.error || 'Voice transcription failed.');
           }

@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import React, { useState } from 'react';
 import { getStageByIndex, VENTURE_STAGES } from '../data/ventureStagesAndQuests';
+import { buildApiUrl, parseApiJson } from '../lib/apiClient';
 import { BLUEPRINT_LIMITS } from '../lib/validation';
 import type {
   AIReportResponse,
@@ -272,7 +273,7 @@ export const VentureView: React.FC<VentureViewProps> = ({
       if (token) headers.Authorization = `Bearer ${token}`;
       else if (mode === 'demo') headers['x-campusx-mode'] = 'demo';
 
-      const resp = await fetch('/api/ai/report', {
+      const resp = await fetch(buildApiUrl('/api/ai/report'), {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -289,7 +290,10 @@ export const VentureView: React.FC<VentureViewProps> = ({
           feedbackList: ventureFeedback,
         }),
       });
-      const data = (await resp.json()) as AIReportResponse & { error?: string };
+      const data = await parseApiJson<AIReportResponse & { error?: string }>(
+        resp,
+        'Could not generate venture dossier.'
+      );
       if (!resp.ok || !data.executiveSummary) {
         throw new Error(data.error || 'Could not generate venture dossier.');
       }

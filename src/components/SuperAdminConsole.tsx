@@ -1860,6 +1860,9 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
                   const vTasks = workspace.tasks.filter((t) => t.ventureId === v.id && t.status !== 'reverted');
                   const vCheckIns = workspace.checkIns.filter((c) => c.ventureId === v.id);
                   const vEvidence = workspace.evidence.filter((e) => e.ventureId === v.id);
+                  const vMembers = (workspace.memberships || []).filter(
+                    (m) => m.ventureId === v.id && m.status === 'active'
+                  );
                   const isPendingGate = v.stageGateStatus === 'pending_review';
 
                   return (
@@ -1889,6 +1892,15 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
                         <div className="rounded-lg bg-[#FAF8FF] p-2.5 text-xs space-y-1">
                           <p className="text-[#524C6B]">
                             <span className="font-semibold text-[#16132B]">Founder:</span> {v.founderName || 'Founder'}
+                          </p>
+                          <p className="text-[#524C6B] truncate">
+                            <span className="font-semibold text-[#16132B]">Team ({vMembers.length}):</span>{' '}
+                            {vMembers.length === 0
+                              ? 'No members added yet'
+                              : `${vMembers
+                                  .slice(0, 3)
+                                  .map((m) => m.memberName || 'Member')
+                                  .join(', ')}${vMembers.length > 3 ? ` +${vMembers.length - 3}` : ''}`}
                           </p>
                           <p className="text-[#524C6B]">
                             <span className="font-semibold text-[#16132B]">Industry:</span> {v.industry}

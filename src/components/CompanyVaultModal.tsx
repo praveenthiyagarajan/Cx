@@ -127,6 +127,7 @@ export const CompanyVaultModal: React.FC<CompanyVaultModalProps> = ({
 
   const ventureDocs = documents.filter((d) => d.ventureId === venture.id);
   const ventureMembers = memberships.filter((m) => m.ventureId === venture.id);
+  const activeVentureMembers = ventureMembers.filter((m) => m.status === 'active');
 
   const handleAddMemberSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -532,6 +533,55 @@ export const CompanyVaultModal: React.FC<CompanyVaultModalProps> = ({
                   />
                 </div>
               </div>
+            </div>
+
+            <div className="rounded-2xl border border-[#EAE4F7] bg-[#FAF8FF] p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#6B6687]">
+                  <Users className="h-3.5 w-3.5 text-[#6D28D9]" />
+                  <span>Startup Team ({activeVentureMembers.length})</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('team')}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#DDD6FE] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#5B21B6] hover:bg-[#EDE9FE] transition-colors"
+                >
+                  <UserPlus className="h-3 w-3" />
+                  <span>Manage Team</span>
+                </button>
+              </div>
+              {activeVentureMembers.length === 0 ? (
+                <p className="text-[11px] text-[#6B6687]">
+                  No team members listed yet. Use Manage Team to add co-founders, builders, or advisors.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {activeVentureMembers.map((member) => (
+                    <div
+                      key={member.id}
+                      className="rounded-xl border border-[#EAE4F7] bg-white px-3 py-2 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-bold text-[#16132B] truncate">
+                          {member.memberName || 'Team Member'}
+                        </span>
+                        <span className="rounded bg-[#EDE9FE] px-1.5 py-0.5 text-[10px] font-semibold text-[#5B21B6]">
+                          {member.role === 'lead_founder'
+                            ? 'Lead Founder'
+                            : member.role === 'cofounder'
+                              ? 'Co-Founder'
+                              : 'Advisor'}
+                        </span>
+                      </div>
+                      {(member.functionalRole || member.memberEmail) && (
+                        <p className="mt-0.5 text-[11px] text-[#6B6687] truncate">
+                          {[member.functionalRole, member.memberEmail].filter(Boolean).join(' · ')}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="flex justify-end pt-2">

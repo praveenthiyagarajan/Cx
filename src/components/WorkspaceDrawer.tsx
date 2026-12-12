@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import React, { useEffect, useMemo, useState } from 'react';
+import { buildApiUrl, parseApiJson } from '../lib/apiClient';
 import {
   computeAttendanceStats,
   computeInactiveVentures,
@@ -307,7 +308,7 @@ export const WorkspaceDrawer: React.FC<WorkspaceDrawerProps> = ({
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (token) headers.Authorization = `Bearer ${token}`;
 
-      const resp = await fetch('/api/ai/report', {
+      const resp = await fetch(buildApiUrl('/api/ai/report'), {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -321,7 +322,10 @@ export const WorkspaceDrawer: React.FC<WorkspaceDrawerProps> = ({
           checkInsCount: workspace.checkIns.filter((c) => c.ventureId === venture.id).length,
         }),
       });
-      const data = (await resp.json()) as AIReportResponse & { error?: string };
+      const data = await parseApiJson<AIReportResponse & { error?: string }>(
+        resp,
+        'Could not compile report.'
+      );
       if (!resp.ok || !data.title) {
         throw new Error(data.error || 'Could not compile report.');
       }

@@ -36,12 +36,31 @@ interface FirebaseConfig {
 }
 
 function loadFirebaseConfig(): FirebaseConfig {
-  try {
-    const raw = fs.readFileSync(path.resolve(process.cwd(), 'firebase-applet-config.json'), 'utf8');
-    return JSON.parse(raw) as FirebaseConfig;
-  } catch {
-    return {};
+  const candidates = [
+    path.resolve(process.cwd(), 'firebase-applet-config.json'),
+    path.resolve(process.cwd(), '..', 'firebase-applet-config.json'),
+    path.resolve(process.cwd(), '..', '..', 'firebase-applet-config.json'),
+  ];
+  if (typeof import.meta?.url === 'string' && import.meta.url.startsWith('file:')) {
+    const serverDir = path.dirname(fileURLToPath(import.meta.url));
+    candidates.push(path.resolve(serverDir, 'firebase-applet-config.json'));
   }
+  for (const candidate of candidates) {
+    try {
+      if (fs.existsSync(candidate)) {
+        const raw = fs.readFileSync(candidate, 'utf8');
+        return JSON.parse(raw) as FirebaseConfig;
+      }
+    } catch {
+      // try next candidate
+    }
+  }
+  return {
+    projectId: process.env.FIREBASE_PROJECT_ID,
+    apiKey: process.env.FIREBASE_API_KEY,
+    authDomain: process.env.FIREBASE_AUTH_DOMAIN,
+    firestoreDatabaseId: process.env.FIREBASE_DATABASE_ID,
+  };
 }
 
 function getPinnedFirebaseAuthOrigin(authDomain?: string): string | null {
@@ -1628,7 +1647,8 @@ export async function startServer() {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   } else {
-    const { createServer: createViteServer } = await import('vite');
+    const viteModule = 'vite';
+    const { createServer: createViteServer } = await import(viteModule);
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
@@ -1648,6 +1668,8 @@ export async function startServer() {
 
 const isMainModule =
   typeof process.argv[1] === 'string' &&
+  typeof import.meta?.url === 'string' &&
+  import.meta.url.startsWith('file:') &&
   path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 
 if (isMainModule) {

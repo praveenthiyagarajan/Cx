@@ -129,6 +129,7 @@
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128 },
         "ventureId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ventureOwnerId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "founderId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "memberName": { "type": "string", "maxLength": 100 },

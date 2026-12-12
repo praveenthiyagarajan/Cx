@@ -23,6 +23,7 @@ import {
 import React, { useMemo, useState } from 'react';
 import { SEEDED_LEAGUE_TEAMS, SEEDED_MENTORS } from '../data/demoSeed';
 import { FOUNDER_QUEST_LEVELS, VENTURE_STAGES } from '../data/ventureStagesAndQuests';
+import { buildApiUrl, parseApiJson } from '../lib/apiClient';
 import { ASSIGNABLE_STAFF_ROLES, getRoleLabel } from '../lib/roleDirectory';
 import type {
   AIReportResponse,
@@ -242,7 +243,7 @@ export const RoleWorkspaceView: React.FC<RoleWorkspaceViewProps> = ({
       if (token) headers.Authorization = `Bearer ${token}`;
       else if (mode === 'demo') headers['x-campusx-mode'] = 'demo';
 
-      const resp = await fetch('/api/ai/report', {
+      const resp = await fetch(buildApiUrl('/api/ai/report'), {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -261,7 +262,10 @@ export const RoleWorkspaceView: React.FC<RoleWorkspaceViewProps> = ({
           ),
         }),
       });
-      const data = (await resp.json()) as AIReportResponse & { error?: string };
+      const data = await parseApiJson<AIReportResponse & { error?: string }>(
+        resp,
+        'Could not generate report.'
+      );
       if (!resp.ok || !data.executiveSummary) {
         throw new Error(data.error || 'Could not generate report.');
       }

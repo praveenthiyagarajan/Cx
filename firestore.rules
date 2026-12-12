@@ -146,8 +146,9 @@ service cloud.firestore {
 
     function isValidVentureMembershipShape(data) {
       return data.keys().hasAll(['id', 'ventureId', 'userId', 'founderId', 'role', 'status', 'createdAt'])
-        && data.keys().hasOnly(['id', 'ventureId', 'userId', 'founderId', 'memberName', 'memberEmail', 'functionalRole', 'role', 'status', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ventureId', 'ventureOwnerId', 'userId', 'founderId', 'memberName', 'memberEmail', 'functionalRole', 'role', 'status', 'createdAt'])
         && isValidId(data.id) && isValidId(data.ventureId) && isValidId(data.userId) && isValidId(data.founderId)
+        && (!data.keys().hasAny(['ventureOwnerId']) || isValidId(data.ventureOwnerId))
         && (!data.keys().hasAny(['memberName']) || (data.memberName is string && data.memberName.size() <= 100))
         && (!data.keys().hasAny(['memberEmail']) || (data.memberEmail is string && data.memberEmail.size() <= 120))
         && (!data.keys().hasAny(['functionalRole']) || (data.functionalRole is string && data.functionalRole.size() <= 80))
@@ -673,9 +674,15 @@ service cloud.firestore {
     }
 
     match /ventureMemberships/{membershipId} {
-      allow get: if isSignedIn() && isValidId(membershipId) && (existing().userId == request.auth.uid || isAdmin() || hasActiveStaffRole(['facilitator', 'operations', 'ceo', 'admin']));
+      allow get: if isSignedIn() && isValidId(membershipId) && (
+        existing().userId == request.auth.uid ||
+        (existing().keys().hasAny(['ventureOwnerId']) && existing().ventureOwnerId == request.auth.uid) ||
+        isAdmin() ||
+        hasActiveStaffRole(['facilitator', 'operations', 'ceo', 'admin'])
+      );
       allow list: if isSignedIn() && (
         resource.data.userId == request.auth.uid ||
+        resource.data.ventureOwnerId == request.auth.uid ||
         isPrimaryAdminEmail() ||
         hasActiveStaffRole(['facilitator', 'mentor', 'operations', 'ceo', 'admin'])
       );
@@ -700,8 +707,11 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'memberName', 'memberEmail', 'functionalRole'])
         ) || (
-          existing().userId == request.auth.uid
-          && isValidVentureMembership(incoming())
+          (
+            existing().userId == request.auth.uid ||
+            (existing().keys().hasAny(['ventureOwnerId']) && existing().ventureOwnerId == request.auth.uid)
+          )
+          && isValidVentureMembershipShape(incoming())
           && incoming().id == existing().id
           && incoming().ventureId == existing().ventureId
           && incoming().userId == existing().userId

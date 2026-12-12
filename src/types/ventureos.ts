@@ -139,6 +139,7 @@ export interface Venture {
 export interface VentureMembership {
   id: string;
   ventureId: string;
+  ventureOwnerId?: string;
   userId: string;
   founderId: string;
   memberName?: string;

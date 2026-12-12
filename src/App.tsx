@@ -19,6 +19,7 @@ import {
   downloadOperationsCsv,
   getAllPortfolioVentures,
 } from './lib/exportUtils';
+import { buildApiUrl, parseApiJson } from './lib/apiClient';
 import { auth, googleProvider } from './lib/firebase';
 import {
   canAccessSuperAdminConsole,
@@ -572,7 +573,7 @@ function VentureOSApp() {
       const digest = buildPortfolioDigest(workspace, effectiveRole, selectedVenture);
       const roleDef = getRoleDefinition(effectiveRole);
 
-      const resp = await fetch('/api/ai/checkin', {
+      const resp = await fetch(buildApiUrl('/api/ai/checkin'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -621,7 +622,10 @@ function VentureOSApp() {
         }),
       });
 
-      const data = (await resp.json()) as AICheckInResponse & { error?: string };
+      const data = await parseApiJson<AICheckInResponse & { error?: string }>(
+        resp,
+        'AI check-in failed.'
+      );
       if (!resp.ok || !data.assistantReply) {
         throw new Error(data.error || 'Could not process your message.');
       }

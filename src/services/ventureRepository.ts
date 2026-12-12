@@ -850,6 +850,23 @@ export async function loadFirebaseWorkspace(
     }
   };
 
+  const fetchFounderOwnedVentureMemberships = async (): Promise<VentureMembership[]> => {
+    try {
+      const q = query(collection(db, 'ventureMemberships'), where('ventureOwnerId', '==', uid));
+      const snap = await getDocs(q);
+      return snap.docs.map((d) => {
+        const data = d.data() as Record<string, unknown>;
+        return {
+          ...(data as unknown as VentureMembership),
+          id: d.id,
+          createdAt: toIsoString(data.createdAt),
+        };
+      });
+    } catch {
+      return [];
+    }
+  };
+
   const fetchAttendanceRecords = async (): Promise<AttendanceRecord[]> => {
     try {
       const q = staffPlan.canListPortfolioVentures
@@ -959,6 +976,7 @@ export async function loadFirebaseWorkspace(
     portfolioReminders,
     portfolioObservations,
     portfolioMemberships,
+    founderVentureMemberships,
   ] = await Promise.all([
     fetchUserScoped<Milestone>('milestones', (id, d) => ({
       ...(d as unknown as Milestone),
@@ -1243,6 +1261,7 @@ export async function loadFirebaseWorkspace(
         createdAt: toIsoString(d.createdAt),
       })
     ),
+    fetchFounderOwnedVentureMemberships(),
   ]);
 
   const sortDesc = <T extends { createdAt: string }>(arr: T[]) =>
@@ -1404,7 +1423,10 @@ export async function loadFirebaseWorkspace(
     expenses: mergeByIdDesc(expenses, portfolioExpenses),
     invoices: mergeByIdDesc(invoices, portfolioInvoices),
     reports: mergeByIdDesc(reports, portfolioReports),
-    memberships: mergeByIdDesc(memberships, portfolioMemberships),
+    memberships: mergeByIdDesc(
+      mergeByIdDesc(memberships, founderVentureMemberships),
+      portfolioMemberships
+    ),
     mentorshipSessions: mergeByIdDesc(mentorshipSessions, portfolioSessions),
     feedbackList: mergeByIdDesc(feedbackList, portfolioFeedback),
   };
@@ -3880,12 +3902,18 @@ export async function addVentureCollaborator(
     : undefined;
 
   const uid = current.founder.userId || (mode === 'demo' ? DEMO_USER_ID : '');
+  const targetVenture =
+    current.ventures.find((v) => v.id === targetVentureId) ||
+    current.portfolioVentures.find((v) => v.id === targetVentureId) ||
+    (current.activeVenture?.id === targetVentureId ? current.activeVenture : undefined);
+  const resolvedVentureOwnerId = targetVenture?.ownerId || uid;
   const now = isoNow();
   const membershipId = makeSafeId('mem');
 
   const membership: VentureMembership = {
     id: membershipId,
     ventureId: targetVentureId,
+    ventureOwnerId: resolvedVentureOwnerId,
     userId: uid,
     founderId: current.founder.id,
     memberName: cleanMemberName,
@@ -3901,6 +3929,7 @@ export async function addVentureCollaborator(
       await setDoc(doc(db, 'ventureMemberships', membershipId), {
         id: membership.id,
         ventureId: membership.ventureId,
+        ventureOwnerId: resolvedVentureOwnerId,
         userId: membership.userId,
         founderId: membership.founderId,
         memberName: membership.memberName,

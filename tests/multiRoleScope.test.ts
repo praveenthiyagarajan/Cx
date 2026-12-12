@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import test from 'node:test';
+import { handler as netlifyApiHandler, normalizeNetlifyApiPath } from '../netlify/functions/api.ts';
 import { createApp } from '../server.ts';
+import { parseApiJson } from '../src/lib/apiClient.ts';
 import {
   DEFAULT_ORGANISATION_ID,
   DEFAULT_PROGRAMME_ID,
@@ -1902,6 +1904,7 @@ test('35. Both Founders and Super Admin can add and toggle startup team members 
   assert.ok(founderMember);
   assert.equal(founderMember.memberEmail, 'karthik.reddy@gmail.com');
   assert.equal(founderMember.functionalRole, 'CTO & Hardware');
+  assert.equal(founderMember.ventureOwnerId, base.activeVenture!.ownerId);
   assert.equal(founderMember.status, 'active');
 
   // Super Admin adds an advisor to any portfolio startup by ventureId
@@ -1917,6 +1920,7 @@ test('35. Both Founders and Super Admin can add and toggle startup team members 
   );
   assert.ok(adminMember);
   assert.equal(adminMember.role, 'advisor');
+  assert.equal(adminMember.ventureOwnerId, portfolioTarget.ownerId);
 
   // Toggle status to revoked and back to active
   const afterRevoke = await toggleCollaboratorStatus('demo', afterAdminAdd, founderMember.id);
@@ -1930,6 +1934,48 @@ test('35. Both Founders and Super Admin can add and toggle startup team members 
     'active'
   );
 });
+
+test('36. Netlify Function handles /api/* requests cleanly and parseApiJson catches HTML fallbacks', async () => {
+  assert.equal(normalizeNetlifyApiPath('/api/ai/checkin'), '/api/ai/checkin');
+  assert.equal(normalizeNetlifyApiPath('/.netlify/functions/api/ai/checkin'), '/api/ai/checkin');
+  assert.equal(normalizeNetlifyApiPath('/.netlify/functions/api/api/health'), '/api/health');
+
+  for (const path of ['/api/health', '/.netlify/functions/api/health']) {
+    const result = (await netlifyApiHandler(
+      {
+        httpMethod: 'GET',
+        path,
+        headers: { host: 'cx.educationally.in' },
+      },
+      {}
+    )) as { statusCode: number; body: string };
+
+    assert.equal(result.statusCode, 200);
+    const parsed = JSON.parse(result.body) as { status?: string; domain?: string };
+    assert.equal(parsed.status, 'ok');
+    assert.equal(parsed.domain, APP_DOMAIN);
+  }
+
+  // Verify parseApiJson converts HTML fallback responses into clear human-readable errors
+  const htmlResp = new Response('<!DOCTYPE html><html><body>SPA</body></html>', {
+    status: 200,
+    headers: { 'Content-Type': 'text/html' },
+  });
+  await assert.rejects(
+    () => parseApiJson(htmlResp, 'AI check-in failed.'),
+    /received HTML instead of JSON/i
+  );
+
+  // Verify parseApiJson parses valid JSON cleanly
+  const jsonResp = new Response(JSON.stringify({ ok: true, assistantReply: 'Logged!' }), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  });
+  const okData = await parseApiJson<{ ok: boolean; assistantReply: string }>(jsonResp);
+  assert.equal(okData.ok, true);
+  assert.equal(okData.assistantReply, 'Logged!');
+});
+
 
 
 
