@@ -30,6 +30,7 @@ import {
 } from './lib/roleDirectory';
 import { toVentureDescriptor } from './lib/scopeResolver';
 import {
+  addVentureCollaborator,
   applyAICheckInResult,
   claimInvitation,
   createInvitation,
@@ -54,6 +55,7 @@ import {
   saveProgrammeSettings,
   setFacilitatorActiveVenture,
   switchActiveVenture,
+  toggleCollaboratorStatus,
   toggleMilestoneStatus,
   toggleTaskStatus,
   updateFounderProfile,
@@ -222,7 +224,7 @@ function VentureOSApp() {
   const [pitchDeckOpen, setPitchDeckOpen] = useState(false);
   const [pitchDeckVentureId, setPitchDeckVentureId] = useState<string | null>(null);
   const [companyVaultOpen, setCompanyVaultOpen] = useState(false);
-  const [companyVaultTab, setCompanyVaultTab] = useState<'documents' | 'identity'>('documents');
+  const [companyVaultTab, setCompanyVaultTab] = useState<'documents' | 'identity' | 'team'>('documents');
   const [companyVaultVentureId, setCompanyVaultVentureId] = useState<string | null>(null);
   const [streakModalOpen, setStreakModalOpen] = useState(false);
   const [pendingTurn, setPendingTurn] = useState<PendingChatTurn | null>(null);
@@ -1082,6 +1084,16 @@ function VentureOSApp() {
             });
             return createdVenture;
           }}
+          onAddTeamMember={(input) =>
+            runMutation(() => addVentureCollaborator('firebase', workspace, input))
+          }
+          onToggleTeamMemberStatus={(membershipId) =>
+            runMutation(() =>
+              toggleCollaboratorStatus('firebase', workspace, membershipId, {
+                allowToggleLead: true,
+              })
+            )
+          }
           onOpenVenturePitchDeck={(ventureId) => {
             setPitchDeckVentureId(ventureId);
             setPitchDeckOpen(true);
@@ -1139,6 +1151,7 @@ function VentureOSApp() {
             venture={vaultVenture}
             founder={workspace.founder}
             documents={workspace.companyDocuments}
+            memberships={workspace.memberships}
             initialTab={companyVaultTab}
             onUploadDocument={(input) =>
               runMutation(async () => {
@@ -1161,6 +1174,12 @@ function VentureOSApp() {
                 const res = await updateFounderProfile('firebase', workspace, updates);
                 return res.nextState;
               })
+            }
+            onAddTeamMember={(input) =>
+              runMutation(() => addVentureCollaborator('firebase', workspace, input))
+            }
+            onToggleTeamMemberStatus={(membershipId) =>
+              runMutation(() => toggleCollaboratorStatus('firebase', workspace, membershipId))
             }
             isBusy={isBusy}
           />

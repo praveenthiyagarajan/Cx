@@ -63,6 +63,7 @@ import type {
   UserSessionEventType,
   UserSessionLog,
   Venture,
+  VentureMembership,
   VentureStageIndex,
   WorkspaceState,
 } from '../types/ventureos';
@@ -119,6 +120,14 @@ interface SuperAdminConsoleProps {
     stageIndex: VentureStageIndex;
     founderName?: string;
   }) => Promise<Venture | null>;
+  onAddTeamMember?: (input: {
+    ventureId: string;
+    memberName: string;
+    memberEmail?: string;
+    functionalRole?: string;
+    role: 'lead_founder' | 'cofounder' | 'advisor';
+  }) => Promise<void>;
+  onToggleTeamMemberStatus?: (membershipId: string) => Promise<void>;
   onOpenVenturePitchDeck?: (ventureId: string) => void;
   onOpenVentureVault?: (ventureId: string) => void;
   onExportCsv: () => void;
@@ -157,6 +166,8 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
   onSaveProgrammeSettings,
   onUpdateVentureDetails,
   onCreateStartup,
+  onAddTeamMember,
+  onToggleTeamMemberStatus,
   onOpenVenturePitchDeck,
   onOpenVentureVault,
   onExportCsv,
@@ -187,6 +198,14 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
   const [newStartupStage, setNewStartupStage] = useState<VentureStageIndex>(1);
   const [newStartupError, setNewStartupError] = useState<string | null>(null);
   const [isCreatingStartup, setIsCreatingStartup] = useState(false);
+
+  // Dossier Inline Team Member State
+  const [dossierMemberName, setDossierMemberName] = useState('');
+  const [dossierMemberEmail, setDossierMemberEmail] = useState('');
+  const [dossierMemberFunctionalRole, setDossierMemberFunctionalRole] = useState('');
+  const [dossierMemberRole, setDossierMemberRole] = useState<'lead_founder' | 'cofounder' | 'advisor'>('cofounder');
+  const [dossierTeamFeedback, setDossierTeamFeedback] = useState<string | null>(null);
+  const [dossierTeamError, setDossierTeamError] = useState<string | null>(null);
 
   // User Sessions Filter State
   const [sessionEventTypeFilter, setSessionEventTypeFilter] = useState<'all' | UserSessionEventType>('all');
@@ -355,6 +374,35 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
     if (!inspectingVentureId) return [];
     return workspace.expenses.filter((e) => e.ventureId === inspectingVentureId);
   }, [inspectingVentureId, workspace.expenses]);
+
+  const inspectedMembers: VentureMembership[] = useMemo(() => {
+    if (!inspectingVentureId) return [];
+    return (workspace.memberships || []).filter((m) => m.ventureId === inspectingVentureId);
+  }, [inspectingVentureId, workspace.memberships]);
+
+  const handleDossierAddMember = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inspectingVentureId || !onAddTeamMember || !dossierMemberName.trim()) return;
+    setDossierTeamFeedback(null);
+    setDossierTeamError(null);
+    try {
+      await onAddTeamMember({
+        ventureId: inspectingVentureId,
+        memberName: dossierMemberName.trim(),
+        memberEmail: dossierMemberEmail.trim() || undefined,
+        functionalRole: dossierMemberFunctionalRole.trim() || undefined,
+        role: dossierMemberRole,
+      });
+      setDossierMemberName('');
+      setDossierMemberEmail('');
+      setDossierMemberFunctionalRole('');
+      setDossierMemberRole('cofounder');
+      setDossierTeamFeedback('Team member added.');
+      setTimeout(() => setDossierTeamFeedback(null), 2500);
+    } catch (err) {
+      setDossierTeamError(err instanceof Error ? err.message : 'Could not add team member.');
+    }
+  };
 
   const filteredSessions = useMemo(() => {
     return sessionLogs.filter((log) => {
@@ -2284,6 +2332,152 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
                           </div>
                         </div>
                       )}
+
+                      {/* Startup Team Members Section */}
+                      <div>
+                        <div className="flex items-center justify-between">
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-[#6B6687]">
+                            Startup Team Members ({inspectedMembers.length})
+                          </h4>
+                          <span className="text-[10.5px] text-[#8B84A8]">
+                            Add co-founders, builders, or advisors
+                          </span>
+                        </div>
+
+                        {onAddTeamMember && (
+                          <form
+                            onSubmit={(e) => void handleDossierAddMember(e)}
+                            className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-5 rounded-xl border border-[#EAE4F7] bg-[#FAF8FF] p-2.5"
+                          >
+                            <input
+                              type="text"
+                              required
+                              value={dossierMemberName}
+                              onChange={(e) => setDossierMemberName(e.target.value)}
+                              placeholder="Member Name *"
+                              className="rounded-lg border border-[#EAE4F7] bg-white px-2.5 py-1.5 text-xs text-[#16132B] outline-none focus:border-[#6D28D9]"
+                            />
+                            <input
+                              type="email"
+                              value={dossierMemberEmail}
+                              onChange={(e) => setDossierMemberEmail(e.target.value)}
+                              placeholder="Email (optional)"
+                              className="rounded-lg border border-[#EAE4F7] bg-white px-2.5 py-1.5 text-xs text-[#16132B] outline-none focus:border-[#6D28D9]"
+                            />
+                            <input
+                              type="text"
+                              value={dossierMemberFunctionalRole}
+                              onChange={(e) => setDossierMemberFunctionalRole(e.target.value)}
+                              placeholder="Title (CTO, Design...)"
+                              className="rounded-lg border border-[#EAE4F7] bg-white px-2.5 py-1.5 text-xs text-[#16132B] outline-none focus:border-[#6D28D9]"
+                            />
+                            <select
+                              value={dossierMemberRole}
+                              onChange={(e) =>
+                                setDossierMemberRole(
+                                  e.target.value as 'lead_founder' | 'cofounder' | 'advisor'
+                                )
+                              }
+                              className="rounded-lg border border-[#EAE4F7] bg-white px-2 py-1.5 text-xs font-semibold text-[#16132B] outline-none focus:border-[#6D28D9]"
+                            >
+                              <option value="cofounder">Co-Founder</option>
+                              <option value="advisor">Advisor</option>
+                              <option value="lead_founder">Lead Founder</option>
+                            </select>
+                            <button
+                              type="submit"
+                              disabled={isBusy || !dossierMemberName.trim()}
+                              className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#5B21B6] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#4C1D95] disabled:opacity-60"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                              <span>Add</span>
+                            </button>
+                          </form>
+                        )}
+
+                        {dossierTeamFeedback && (
+                          <p className="mt-1.5 text-[11px] font-semibold text-emerald-700">
+                            {dossierTeamFeedback}
+                          </p>
+                        )}
+                        {dossierTeamError && (
+                          <p className="mt-1.5 text-[11px] font-semibold text-rose-700">
+                            {dossierTeamError}
+                          </p>
+                        )}
+
+                        <div className="mt-2 space-y-1.5 max-h-44 overflow-y-auto">
+                          {inspectedMembers.length === 0 ? (
+                            <p className="text-xs text-[#6B6687]">
+                              No team members linked to this startup yet.
+                            </p>
+                          ) : (
+                            inspectedMembers.map((member) => (
+                              <div
+                                key={member.id}
+                                className="flex items-center justify-between gap-2 rounded-lg border border-[#F3EEFC] bg-[#FAF8FF] p-2 text-xs"
+                              >
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="font-semibold text-[#16132B]">
+                                      {member.memberName || 'Team Member'}
+                                    </span>
+                                    <span className="rounded bg-[#EDE9FE] px-1.5 py-0.5 text-[10px] font-semibold text-[#5B21B6]">
+                                      {member.role === 'lead_founder'
+                                        ? 'Lead Founder'
+                                        : member.role === 'cofounder'
+                                          ? 'Co-Founder'
+                                          : 'Advisor'}
+                                    </span>
+                                    {member.functionalRole && (
+                                      <span className="rounded bg-white border border-[#EAE4F7] px-1.5 py-0.5 text-[10px] text-[#524C6B]">
+                                        {member.functionalRole}
+                                      </span>
+                                    )}
+                                  </div>
+                                  {member.memberEmail && (
+                                    <p className="text-[10.5px] text-[#6B6687] truncate">
+                                      {member.memberEmail}
+                                    </p>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setInviteRole('founder');
+                                      setInviteVentureId(inspectedVenture.id);
+                                      setInviteAssignedName(member.memberName || '');
+                                      setInviteTargetEmail(member.memberEmail || '');
+                                      setGeneratedInviteUrl(null);
+                                      setInspectingVentureId(null);
+                                      setActiveTab('invites');
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded border border-[#DDD6FE] bg-white px-2 py-0.5 text-[10.5px] font-semibold text-[#5B21B6] hover:bg-[#EDE9FE]"
+                                  >
+                                    <Link2 className="h-3 w-3" />
+                                    <span>Invite Link</span>
+                                  </button>
+                                  {onToggleTeamMemberStatus && (
+                                    <button
+                                      type="button"
+                                      disabled={isBusy}
+                                      onClick={() => void onToggleTeamMemberStatus(member.id)}
+                                      className={`rounded px-2 py-0.5 text-[10.5px] font-semibold disabled:opacity-60 ${
+                                        member.status === 'active'
+                                          ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                                          : 'bg-zinc-200 text-zinc-700 hover:bg-zinc-300'
+                                      }`}
+                                    >
+                                      {member.status === 'active' ? 'Active' : 'Revoked'}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </div>
 
                       {/* Milestones Section (Interactive Toggle) */}
                       <div>

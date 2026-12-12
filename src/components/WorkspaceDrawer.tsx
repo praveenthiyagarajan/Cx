@@ -96,7 +96,7 @@ interface WorkspaceDrawerProps {
   isSuperAdmin?: boolean;
   onOpenSuperAdminConsole?: () => void;
   onOpenPitchDeck?: () => void;
-  onOpenCompanyVault?: (initialTab?: 'documents' | 'identity') => void;
+  onOpenCompanyVault?: (initialTab?: 'documents' | 'identity' | 'team') => void;
   onOpenStreakModal?: () => void;
 }
 
@@ -428,6 +428,28 @@ export const WorkspaceDrawer: React.FC<WorkspaceDrawerProps> = ({
                 >
                   <UserCircle2 className="h-4 w-4 shrink-0 text-[#6D28D9]" />
                   <span className="truncate">Startup Profile &amp; Socials</span>
+                </button>
+              )}
+              {onOpenCompanyVault && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenCompanyVault('team');
+                  }}
+                  className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-[#16132B] hover:bg-[#FAF8FF] transition-colors"
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Users className="h-4 w-4 shrink-0 text-[#6D28D9]" />
+                    <span className="truncate">Startup Team Members</span>
+                  </span>
+                  <span className="rounded bg-[#EDE9FE] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#5B21B6]">
+                    {
+                      workspace.memberships.filter(
+                        (m) => m.ventureId === (selectedVentureId ?? workspace.activeVenture?.id)
+                      ).length
+                    }
+                  </span>
                 </button>
               )}
               {onOpenCompanyVault && (

@@ -36,6 +36,7 @@ import {
   normalizeAssignmentEmail,
 } from '../src/lib/roleDirectory.ts';
 import {
+  addVentureCollaborator,
   applyAICheckInResult,
   claimInvitation,
   createInvitation,
@@ -57,6 +58,7 @@ import {
   setFacilitatorActiveVenture,
   submitMentorSessionFeedback,
   switchActiveVenture,
+  toggleCollaboratorStatus,
   updateHandoffDirectiveStatus,
   updateRoleAssignment,
   updateVentureDetails,
@@ -1880,6 +1882,55 @@ test('34. Super Admin can create a new startup without switching activeVenture a
   assert.equal(openInvite.invitation.ventureId, null);
   assert.equal(openInvite.invitation.ventureName, 'New Startup (Founder creates on sign-in)');
 });
+
+test('35. Both Founders and Super Admin can add and toggle startup team members with email and functional role', async () => {
+  setupMockLocalStorage();
+  const base = createInitialDemoWorkspace();
+  const portfolioTarget = base.portfolioVentures[0];
+  assert.ok(portfolioTarget);
+
+  // Founder adds a co-founder to their active startup
+  const afterFounderAdd = await addVentureCollaborator('demo', base, {
+    memberName: 'Karthik Reddy',
+    memberEmail: 'Karthik.Reddy@gmail.com',
+    functionalRole: 'CTO & Hardware',
+    role: 'cofounder',
+  });
+  const founderMember = afterFounderAdd.memberships.find(
+    (m) => m.ventureId === base.activeVenture!.id && m.memberName === 'Karthik Reddy'
+  );
+  assert.ok(founderMember);
+  assert.equal(founderMember.memberEmail, 'karthik.reddy@gmail.com');
+  assert.equal(founderMember.functionalRole, 'CTO & Hardware');
+  assert.equal(founderMember.status, 'active');
+
+  // Super Admin adds an advisor to any portfolio startup by ventureId
+  const afterAdminAdd = await addVentureCollaborator('demo', afterFounderAdd, {
+    ventureId: portfolioTarget.id,
+    memberName: 'Dr. Meera Iyer',
+    memberEmail: 'meera@giec.org',
+    functionalRole: 'Biotech Advisor',
+    role: 'advisor',
+  });
+  const adminMember = afterAdminAdd.memberships.find(
+    (m) => m.ventureId === portfolioTarget.id && m.memberName === 'Dr. Meera Iyer'
+  );
+  assert.ok(adminMember);
+  assert.equal(adminMember.role, 'advisor');
+
+  // Toggle status to revoked and back to active
+  const afterRevoke = await toggleCollaboratorStatus('demo', afterAdminAdd, founderMember.id);
+  assert.equal(
+    afterRevoke.memberships.find((m) => m.id === founderMember.id)?.status,
+    'revoked'
+  );
+  const afterRestore = await toggleCollaboratorStatus('demo', afterRevoke, founderMember.id);
+  assert.equal(
+    afterRestore.memberships.find((m) => m.id === founderMember.id)?.status,
+    'active'
+  );
+});
+
 
 
 

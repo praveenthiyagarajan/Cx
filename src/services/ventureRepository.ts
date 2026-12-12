@@ -958,6 +958,7 @@ export async function loadFirebaseWorkspace(
     portfolioGeneratedActions,
     portfolioReminders,
     portfolioObservations,
+    portfolioMemberships,
   ] = await Promise.all([
     fetchUserScoped<Milestone>('milestones', (id, d) => ({
       ...(d as unknown as Milestone),
@@ -1233,6 +1234,15 @@ export async function loadFirebaseWorkspace(
         createdAt: toIsoString(d.createdAt),
       })
     ),
+    fetchPortfolioScopedByVentureIds<VentureMembership>(
+      staffPlan.canListPortfolioVentures,
+      'ventureMemberships',
+      (id, d) => ({
+        ...(d as unknown as VentureMembership),
+        id,
+        createdAt: toIsoString(d.createdAt),
+      })
+    ),
   ]);
 
   const sortDesc = <T extends { createdAt: string }>(arr: T[]) =>
@@ -1394,7 +1404,7 @@ export async function loadFirebaseWorkspace(
     expenses: mergeByIdDesc(expenses, portfolioExpenses),
     invoices: mergeByIdDesc(invoices, portfolioInvoices),
     reports: mergeByIdDesc(reports, portfolioReports),
-    memberships,
+    memberships: mergeByIdDesc(memberships, portfolioMemberships),
     mentorshipSessions: mergeByIdDesc(mentorshipSessions, portfolioSessions),
     feedbackList: mergeByIdDesc(feedbackList, portfolioFeedback),
   };
@@ -3849,11 +3859,25 @@ export async function toggleMilestoneStatus(
 export async function addVentureCollaborator(
   mode: AuthMode,
   current: WorkspaceState,
-  input: { memberName: string; role: 'cofounder' | 'advisor' }
+  input: {
+    ventureId?: string;
+    memberName: string;
+    memberEmail?: string;
+    functionalRole?: string;
+    role: 'lead_founder' | 'cofounder' | 'advisor';
+  }
 ): Promise<WorkspaceState> {
-  if (!current.activeVenture || !current.founder) return current;
+  const targetVentureId = input.ventureId || current.activeVenture?.id;
+  if (!targetVentureId || !current.founder) return current;
   const cleanMemberName = sanitizeText(input.memberName, BLUEPRINT_LIMITS.NAME_MAX);
   if (!cleanMemberName) return current;
+
+  const cleanMemberEmail = input.memberEmail
+    ? sanitizeText(input.memberEmail.trim().toLowerCase(), 120)
+    : undefined;
+  const cleanFunctionalRole = input.functionalRole
+    ? sanitizeText(input.functionalRole, 80)
+    : undefined;
 
   const uid = current.founder.userId || (mode === 'demo' ? DEMO_USER_ID : '');
   const now = isoNow();
@@ -3861,10 +3885,12 @@ export async function addVentureCollaborator(
 
   const membership: VentureMembership = {
     id: membershipId,
-    ventureId: current.activeVenture.id,
+    ventureId: targetVentureId,
     userId: uid,
     founderId: current.founder.id,
     memberName: cleanMemberName,
+    ...(cleanMemberEmail ? { memberEmail: cleanMemberEmail } : {}),
+    ...(cleanFunctionalRole ? { functionalRole: cleanFunctionalRole } : {}),
     role: input.role,
     status: 'active',
     createdAt: now,
@@ -3878,6 +3904,8 @@ export async function addVentureCollaborator(
         userId: membership.userId,
         founderId: membership.founderId,
         memberName: membership.memberName,
+        ...(cleanMemberEmail ? { memberEmail: cleanMemberEmail } : {}),
+        ...(cleanFunctionalRole ? { functionalRole: cleanFunctionalRole } : {}),
         role: membership.role,
         status: membership.status,
         createdAt: serverTimestamp(),
@@ -3889,7 +3917,7 @@ export async function addVentureCollaborator(
 
   const nextState: WorkspaceState = {
     ...current,
-    memberships: [...current.memberships, membership],
+    memberships: [membership, ...current.memberships],
   };
   if (mode === 'demo') saveDemoWorkspace(nextState);
   return nextState;
@@ -3898,10 +3926,12 @@ export async function addVentureCollaborator(
 export async function toggleCollaboratorStatus(
   mode: AuthMode,
   current: WorkspaceState,
-  membershipId: string
+  membershipId: string,
+  options?: { allowToggleLead?: boolean }
 ): Promise<WorkspaceState> {
   const target = current.memberships.find((m) => m.id === membershipId);
-  if (!target || target.role === 'lead_founder') return current;
+  if (!target) return current;
+  if (target.role === 'lead_founder' && !options?.allowToggleLead) return current;
   const nextStatus: VentureMembership['status'] =
     target.status === 'active' ? 'revoked' : 'active';
 

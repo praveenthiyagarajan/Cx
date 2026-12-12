@@ -14,6 +14,8 @@ import {
   ShieldAlert,
   Upload,
   User,
+  UserPlus,
+  Users,
   X,
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
@@ -22,6 +24,7 @@ import type {
   CompanyDocumentType,
   Founder,
   Venture,
+  VentureMembership,
 } from '../types/ventureos';
 
 interface CompanyVaultModalProps {
@@ -30,6 +33,7 @@ interface CompanyVaultModalProps {
   venture: Venture | null;
   founder: Founder | null;
   documents: CompanyDocument[];
+  memberships?: VentureMembership[];
   onUploadDocument: (input: {
     ventureId: string;
     ventureName?: string;
@@ -41,7 +45,15 @@ interface CompanyVaultModalProps {
   }) => Promise<void>;
   onUpdateVenture: (ventureId: string, updates: Partial<Venture>) => Promise<void>;
   onUpdateFounder: (updates: Partial<Founder>) => Promise<void>;
-  initialTab?: 'documents' | 'identity';
+  onAddTeamMember?: (input: {
+    ventureId: string;
+    memberName: string;
+    memberEmail?: string;
+    functionalRole?: string;
+    role: 'lead_founder' | 'cofounder' | 'advisor';
+  }) => Promise<void>;
+  onToggleTeamMemberStatus?: (membershipId: string) => Promise<void>;
+  initialTab?: 'documents' | 'identity' | 'team';
   isBusy?: boolean;
 }
 
@@ -60,13 +72,16 @@ export const CompanyVaultModal: React.FC<CompanyVaultModalProps> = ({
   venture,
   founder,
   documents,
+  memberships = [],
   onUploadDocument,
   onUpdateVenture,
   onUpdateFounder,
+  onAddTeamMember,
+  onToggleTeamMemberStatus,
   initialTab = 'documents',
   isBusy = false,
 }) => {
-  const [activeTab, setActiveTab] = useState<'documents' | 'identity'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'documents' | 'identity' | 'team'>(initialTab);
 
   // New Document Form
   const [docTitle, setDocTitle] = useState('');
@@ -75,6 +90,14 @@ export const CompanyVaultModal: React.FC<CompanyVaultModalProps> = ({
   const [docNotes, setDocNotes] = useState('');
   const [showAddDocForm, setShowAddDocForm] = useState(false);
   const [docFeedback, setDocFeedback] = useState<string | null>(null);
+
+  // Team Member Form
+  const [memberName, setMemberName] = useState('');
+  const [memberEmail, setMemberEmail] = useState('');
+  const [memberFunctionalRole, setMemberFunctionalRole] = useState('');
+  const [memberRole, setMemberRole] = useState<'lead_founder' | 'cofounder' | 'advisor'>('cofounder');
+  const [teamFeedback, setTeamFeedback] = useState<string | null>(null);
+  const [teamError, setTeamError] = useState<string | null>(null);
 
   // Profile Identity Form
   const [startupName, setStartupName] = useState(venture?.name || '');
@@ -96,11 +119,38 @@ export const CompanyVaultModal: React.FC<CompanyVaultModalProps> = ({
     setFounderInstagram(founder?.socials?.instagram || '');
     setDocFeedback(null);
     setIdentityFeedback(null);
+    setTeamFeedback(null);
+    setTeamError(null);
   }, [open, initialTab, venture, founder]);
 
   if (!open || !venture) return null;
 
   const ventureDocs = documents.filter((d) => d.ventureId === venture.id);
+  const ventureMembers = memberships.filter((m) => m.ventureId === venture.id);
+
+  const handleAddMemberSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onAddTeamMember || !memberName.trim()) return;
+    setTeamFeedback(null);
+    setTeamError(null);
+    try {
+      await onAddTeamMember({
+        ventureId: venture.id,
+        memberName: memberName.trim(),
+        memberEmail: memberEmail.trim() || undefined,
+        functionalRole: memberFunctionalRole.trim() || undefined,
+        role: memberRole,
+      });
+      setMemberName('');
+      setMemberEmail('');
+      setMemberFunctionalRole('');
+      setMemberRole('cofounder');
+      setTeamFeedback('Team member added to startup.');
+      setTimeout(() => setTeamFeedback(null), 3000);
+    } catch (err) {
+      setTeamError(err instanceof Error ? err.message : 'Could not add team member.');
+    }
+  };
 
   const handleDocSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -192,7 +242,18 @@ export const CompanyVaultModal: React.FC<CompanyVaultModalProps> = ({
                 : 'text-[#6B6687] hover:text-[#16132B]'
             }`}
           >
-            Company Documents ({ventureDocs.length})
+            Documents ({ventureDocs.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('team')}
+            className={`flex-1 rounded-lg py-2 transition-all ${
+              activeTab === 'team'
+                ? 'bg-white text-[#4C1D95] shadow-xs font-bold'
+                : 'text-[#6B6687] hover:text-[#16132B]'
+            }`}
+          >
+            Team Members ({ventureMembers.length})
           </button>
           <button
             type="button"
@@ -203,7 +264,7 @@ export const CompanyVaultModal: React.FC<CompanyVaultModalProps> = ({
                 : 'text-[#6B6687] hover:text-[#16132B]'
             }`}
           >
-            Startup Profile & Socials
+            Profile &amp; Socials
           </button>
         </div>
 
@@ -484,6 +545,161 @@ export const CompanyVaultModal: React.FC<CompanyVaultModalProps> = ({
               </button>
             </div>
           </form>
+        )}
+
+        {/* Tab 3: Team Members */}
+        {activeTab === 'team' && (
+          <div className="space-y-4">
+            {onAddTeamMember && (
+              <form
+                onSubmit={handleAddMemberSubmit}
+                className="rounded-2xl border border-[#DDD6FE] bg-[#FAF8FF] p-4 space-y-3"
+              >
+                <div className="flex items-center gap-2">
+                  <UserPlus className="h-4 w-4 text-[#6D28D9]" />
+                  <h3 className="text-xs font-bold text-[#16132B]">
+                    Add Team Member to {venture.name}
+                  </h3>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="text-[11px] font-semibold text-[#524C6B]">Full Name *</label>
+                    <input
+                      type="text"
+                      required
+                      value={memberName}
+                      onChange={(e) => setMemberName(e.target.value)}
+                      placeholder="e.g. Karthik Reddy"
+                      className="mt-1 w-full rounded-xl border border-[#EAE4F7] bg-white px-3 py-1.5 text-xs text-[#16132B] outline-none focus:border-[#6D28D9]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-[#524C6B]">Email (Optional)</label>
+                    <input
+                      type="email"
+                      value={memberEmail}
+                      onChange={(e) => setMemberEmail(e.target.value)}
+                      placeholder="teammate@gmail.com"
+                      className="mt-1 w-full rounded-xl border border-[#EAE4F7] bg-white px-3 py-1.5 text-xs text-[#16132B] outline-none focus:border-[#6D28D9]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-[#524C6B]">
+                      Functional Role (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={memberFunctionalRole}
+                      onChange={(e) => setMemberFunctionalRole(e.target.value)}
+                      placeholder="e.g. CTO, Product Design, Growth"
+                      className="mt-1 w-full rounded-xl border border-[#EAE4F7] bg-white px-3 py-1.5 text-xs text-[#16132B] outline-none focus:border-[#6D28D9]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-[#524C6B]">Team Role</label>
+                    <select
+                      value={memberRole}
+                      onChange={(e) =>
+                        setMemberRole(e.target.value as 'lead_founder' | 'cofounder' | 'advisor')
+                      }
+                      className="mt-1 w-full rounded-xl border border-[#EAE4F7] bg-white px-3 py-1.5 text-xs font-semibold text-[#16132B] outline-none focus:border-[#6D28D9]"
+                    >
+                      <option value="cofounder">Co-Founder / Team Member</option>
+                      <option value="advisor">Advisor / Mentor</option>
+                      <option value="lead_founder">Lead Founder</option>
+                    </select>
+                  </div>
+                </div>
+                {teamFeedback && (
+                  <p className="text-xs font-semibold text-emerald-700 bg-emerald-50 p-2 rounded-xl border border-emerald-200">
+                    {teamFeedback}
+                  </p>
+                )}
+                {teamError && (
+                  <p className="text-xs font-semibold text-rose-700 bg-rose-50 p-2 rounded-xl border border-rose-200">
+                    {teamError}
+                  </p>
+                )}
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={isBusy || !memberName.trim()}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#6D28D9] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#5B21B6] transition-colors disabled:opacity-60"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Add Team Member</span>
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <div className="space-y-2 max-h-64 overflow-y-auto">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-[#6B6687]">
+                Current Startup Team ({ventureMembers.length})
+              </h4>
+              {ventureMembers.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-[#DDD6FE] bg-[#FAF8FF] p-6 text-center">
+                  <Users className="mx-auto h-6 w-6 text-[#9B95B6]" />
+                  <p className="mt-2 text-xs text-[#6B6687]">
+                    No team members added yet. Add your co-founders, builders, or advisors above.
+                  </p>
+                </div>
+              ) : (
+                ventureMembers.map((member) => (
+                  <div
+                    key={member.id}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-[#EAE4F7] bg-white px-3.5 py-2.5 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-bold text-[#16132B]">
+                          {member.memberName || 'Team Member'}
+                        </span>
+                        <span className="rounded bg-[#EDE9FE] px-1.5 py-0.5 text-[10px] font-semibold text-[#5B21B6]">
+                          {member.role === 'lead_founder'
+                            ? 'Lead Founder'
+                            : member.role === 'cofounder'
+                              ? 'Co-Founder'
+                              : 'Advisor'}
+                        </span>
+                        {member.functionalRole && (
+                          <span className="rounded bg-[#FAF8FF] border border-[#EAE4F7] px-1.5 py-0.5 text-[10px] font-medium text-[#524C6B]">
+                            {member.functionalRole}
+                          </span>
+                        )}
+                      </div>
+                      {member.memberEmail && (
+                        <p className="mt-0.5 text-[11px] text-[#6B6687] truncate">
+                          {member.memberEmail}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                          member.status === 'active'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-zinc-100 text-zinc-600'
+                        }`}
+                      >
+                        {member.status}
+                      </span>
+                      {onToggleTeamMemberStatus && member.role !== 'lead_founder' && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void onToggleTeamMemberStatus(member.id)}
+                          className="rounded-lg border border-[#DDD6FE] bg-[#FAF8FF] px-2 py-1 text-[11px] font-semibold text-[#5B21B6] hover:bg-[#EDE9FE] disabled:opacity-60"
+                        >
+                          {member.status === 'active' ? 'Deactivate' : 'Restore'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
         )}
       </div>
     </div>

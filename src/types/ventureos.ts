@@ -142,6 +142,8 @@ export interface VentureMembership {
   userId: string;
   founderId: string;
   memberName?: string;
+  memberEmail?: string;
+  functionalRole?: string;
   role: 'lead_founder' | 'cofounder' | 'advisor';
   status: 'active' | 'revoked';
   createdAt: string;
