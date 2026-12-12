@@ -41,6 +41,7 @@ import {
   createInvitation,
   createManualHandoffDirective,
   createNewConversationThread,
+  createVentureRecord,
   generateInitialPitchDeck,
   getStaffPortfolioLoadPlan,
   importCohortSpreadsheetData,
@@ -1829,6 +1830,57 @@ test('33. Custom Firebase authDomain activates on cx.educationally.in and /__/au
     assert.equal(badMethodRes.status, 405);
   });
 });
+
+test('34. Super Admin can create a new startup without switching activeVenture and invite founders for existing or yet-to-be-created startups', async () => {
+  setupMockLocalStorage();
+  const base = createInitialDemoWorkspace();
+  const originalActiveId = base.activeVenture!.id;
+
+  // 1. Pre-create a brand-new startup while keeping Admin activeVenture intact
+  const afterCreate = await createVentureRecord('demo', base, {
+    name: 'SolarMesh Labs',
+    tagline: 'Campus solar microgrid optimization',
+    industry: 'ClimateTech',
+    problemStatement: '',
+    stageIndex: 1,
+    founderName: 'Ananya Rao',
+    keepActiveVenture: true,
+  });
+
+  const createdStartup = afterCreate.ventures[0];
+  assert.equal(createdStartup.name, 'SolarMesh Labs');
+  assert.equal(createdStartup.founderName, 'Ananya Rao');
+  assert.equal(afterCreate.activeVenture?.id, originalActiveId);
+  assert.ok(afterCreate.portfolioVentures.some((v) => v.id === createdStartup.id));
+
+  // 2. Link Magic Invite directly to the newly created startup
+  const linkedInvite = await createInvitation('demo', afterCreate, {
+    role: 'founder',
+    ventureId: createdStartup.id,
+    ventureName: createdStartup.name,
+    assignedName: 'Ananya Rao',
+    createdByUserId: DEMO_USER_ID,
+    createdByRole: 'ceo',
+    createdByName: 'Super Admin',
+  });
+  assert.equal(linkedInvite.invitation.ventureId, createdStartup.id);
+  assert.equal(linkedInvite.invitation.ventureName, 'SolarMesh Labs');
+  assert.ok(linkedInvite.inviteUrl.startsWith('https://cx.educationally.in/?invite='));
+
+  // 3. Generate a Founder invite for a startup yet to be created on sign-in
+  const openInvite = await createInvitation('demo', linkedInvite.nextState, {
+    role: 'founder',
+    ventureId: null,
+    ventureName: 'New Startup (Founder creates on sign-in)',
+    assignedName: 'New Builder',
+    createdByUserId: DEMO_USER_ID,
+    createdByRole: 'ceo',
+    createdByName: 'Super Admin',
+  });
+  assert.equal(openInvite.invitation.ventureId, null);
+  assert.equal(openInvite.invitation.ventureName, 'New Startup (Founder creates on sign-in)');
+});
+
 
 
 

@@ -1018,10 +1018,24 @@ function VentureOSApp() {
           onCreateInvitation={async (input) => {
             let createdUrl = '';
             await runMutation(async () => {
-              const res = await createInvitation('firebase', workspace, {
+              let baseWorkspace = workspace;
+              let resolvedVentureId = input.ventureId ?? null;
+              let resolvedVentureName = input.ventureName ?? null;
+              if (input.newStartup) {
+                baseWorkspace = await createVentureRecord('firebase', baseWorkspace, {
+                  ...input.newStartup,
+                  keepActiveVenture: true,
+                });
+                const created = baseWorkspace.ventures[0];
+                if (created) {
+                  resolvedVentureId = created.id;
+                  resolvedVentureName = created.name;
+                }
+              }
+              const res = await createInvitation('firebase', baseWorkspace, {
                 role: input.role,
-                ventureId: input.ventureId,
-                ventureName: input.ventureName,
+                ventureId: resolvedVentureId,
+                ventureName: resolvedVentureName,
                 targetEmail: input.targetEmail,
                 assignedName: input.assignedName,
                 createdByUserId: firebaseUser.uid,
@@ -1056,6 +1070,18 @@ function VentureOSApp() {
               return res.nextState;
             })
           }
+          onCreateStartup={async (input) => {
+            let createdVenture: Venture | null = null;
+            await runMutation(async () => {
+              const nextState = await createVentureRecord('firebase', workspace, {
+                ...input,
+                keepActiveVenture: true,
+              });
+              createdVenture = nextState.ventures[0] ?? null;
+              return nextState;
+            });
+            return createdVenture;
+          }}
           onOpenVenturePitchDeck={(ventureId) => {
             setPitchDeckVentureId(ventureId);
             setPitchDeckOpen(true);

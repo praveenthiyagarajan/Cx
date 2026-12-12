@@ -19,6 +19,7 @@ import {
   Layers,
   Link2,
   MessageSquare,
+  Plus,
   Presentation,
   Save,
   Search,
@@ -30,7 +31,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BASELINE_COHORT_STARTUPS,
   RAW_COHORT_CSV,
@@ -62,6 +63,7 @@ import type {
   UserSessionEventType,
   UserSessionLog,
   Venture,
+  VentureStageIndex,
   WorkspaceState,
 } from '../types/ventureos';
 
@@ -94,6 +96,14 @@ interface SuperAdminConsoleProps {
     ventureName?: string | null;
     targetEmail?: string;
     assignedName?: string;
+    newStartup?: {
+      name: string;
+      tagline: string;
+      industry: string;
+      problemStatement: string;
+      stageIndex: VentureStageIndex;
+      founderName?: string;
+    };
   }) => Promise<string>;
   onImportCohortSpreadsheet: (rows: CohortSpreadsheetRow[]) => Promise<CohortImportResult>;
   onSaveProgrammeSettings: (input: {
@@ -101,6 +111,14 @@ interface SuperAdminConsoleProps {
     cohortName: string;
   }) => Promise<void>;
   onUpdateVentureDetails?: (ventureId: string, updates: Partial<Venture>) => Promise<void>;
+  onCreateStartup?: (input: {
+    name: string;
+    tagline: string;
+    industry: string;
+    problemStatement: string;
+    stageIndex: VentureStageIndex;
+    founderName?: string;
+  }) => Promise<Venture | null>;
   onOpenVenturePitchDeck?: (ventureId: string) => void;
   onOpenVentureVault?: (ventureId: string) => void;
   onExportCsv: () => void;
@@ -138,6 +156,7 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
   onImportCohortSpreadsheet,
   onSaveProgrammeSettings,
   onUpdateVentureDetails,
+  onCreateStartup,
   onOpenVenturePitchDeck,
   onOpenVentureVault,
   onExportCsv,
@@ -159,16 +178,30 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
   const [editSuccessMsg, setEditSuccessMsg] = useState<string | null>(null);
   const [editErrorMsg, setEditErrorMsg] = useState<string | null>(null);
 
+  // Quick Create New Startup (All Startups tab)
+  const [showNewStartupForm, setShowNewStartupForm] = useState(false);
+  const [newStartupName, setNewStartupName] = useState('');
+  const [newStartupTagline, setNewStartupTagline] = useState('');
+  const [newStartupIndustry, setNewStartupIndustry] = useState('Technology');
+  const [newStartupFounderName, setNewStartupFounderName] = useState('');
+  const [newStartupStage, setNewStartupStage] = useState<VentureStageIndex>(1);
+  const [newStartupError, setNewStartupError] = useState<string | null>(null);
+  const [isCreatingStartup, setIsCreatingStartup] = useState(false);
+
   // User Sessions Filter State
   const [sessionEventTypeFilter, setSessionEventTypeFilter] = useState<'all' | UserSessionEventType>('all');
   const [sessionSearch, setSessionSearch] = useState('');
 
   // Magic Invite Generator State
   const [inviteRole, setInviteRole] = useState<ActiveWorkspaceRole>('founder');
-  const [inviteVentureId, setInviteVentureId] = useState<string>('v_freela');
+  const [inviteVentureId, setInviteVentureId] = useState<string>('__founder_creates__');
+  const [inviteNewStartupName, setInviteNewStartupName] = useState('');
+  const [inviteNewStartupIndustry, setInviteNewStartupIndustry] = useState('Technology');
+  const [inviteNewStartupStage, setInviteNewStartupStage] = useState<VentureStageIndex>(1);
   const [inviteTargetEmail, setInviteTargetEmail] = useState('');
   const [inviteAssignedName, setInviteAssignedName] = useState('');
   const [generatedInviteUrl, setGeneratedInviteUrl] = useState<string | null>(null);
+  const [generatedInviteContext, setGeneratedInviteContext] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedInviteId, setCopiedInviteId] = useState<string | null>(null);
   const [inviteError, setInviteError] = useState<string | null>(null);
@@ -199,6 +232,19 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
   const invitations = useMemo(() => workspace.invitations || [], [workspace.invitations]);
   const sessionLogs = useMemo(() => workspace.sessionLogs || [], [workspace.sessionLogs]);
   const currencySymbol = workspace.programmeSettings?.currencySymbol || '₹';
+
+  useEffect(() => {
+    if (
+      inviteVentureId === '__create_now__' ||
+      inviteVentureId === '__founder_creates__'
+    ) {
+      return;
+    }
+    const exists = portfolioVentures.some((v) => v.id === inviteVentureId);
+    if (!exists) {
+      setInviteVentureId(portfolioVentures[0]?.id ?? '__founder_creates__');
+    }
+  }, [portfolioVentures, inviteVentureId]);
 
   // Metrics
   const inactiveVentures = useMemo(() => computeInactiveVentures(workspace, 7), [workspace]);
@@ -364,22 +410,111 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
     }
   };
 
+  const handleCreateStartupFromAdmin = async (
+    e: React.FormEvent,
+    jumpToInvite = false
+  ) => {
+    e.preventDefault();
+    if (!onCreateStartup) return;
+    if (!newStartupName.trim()) {
+      setNewStartupError('Please enter a startup name.');
+      return;
+    }
+    setIsCreatingStartup(true);
+    setNewStartupError(null);
+    try {
+      const created = await onCreateStartup({
+        name: newStartupName.trim(),
+        tagline:
+          newStartupTagline.trim() || `${newStartupName.trim()} — CampusX Builder Venture`,
+        industry: newStartupIndustry.trim() || 'Technology',
+        problemStatement: '',
+        stageIndex: newStartupStage,
+        founderName: newStartupFounderName.trim() || undefined,
+      });
+      setNewStartupName('');
+      setNewStartupTagline('');
+      setNewStartupIndustry('Technology');
+      setNewStartupFounderName('');
+      setNewStartupStage(1);
+      setShowNewStartupForm(false);
+      if (jumpToInvite && created) {
+        setInviteRole('founder');
+        setInviteVentureId(created.id);
+        if (created.founderName) setInviteAssignedName(created.founderName);
+        setGeneratedInviteUrl(null);
+        setActiveTab('invites');
+      }
+    } catch (err) {
+      setNewStartupError(err instanceof Error ? err.message : 'Could not create startup.');
+    } finally {
+      setIsCreatingStartup(false);
+    }
+  };
+
   const handleCreateInvite = async (e: React.FormEvent) => {
     e.preventDefault();
     setInviteError(null);
     setGeneratedInviteUrl(null);
+    setGeneratedInviteContext(null);
     setCopiedLink(false);
 
     try {
-      const selectedV = portfolioVentures.find((v) => v.id === inviteVentureId);
+      let resolvedVentureId: string | null = null;
+      let resolvedVentureName: string | null = null;
+      let newStartupPayload:
+        | {
+            name: string;
+            tagline: string;
+            industry: string;
+            problemStatement: string;
+            stageIndex: VentureStageIndex;
+            founderName?: string;
+          }
+        | undefined;
+
+      if (inviteRole === 'founder') {
+        if (inviteVentureId === '__create_now__') {
+          if (!inviteNewStartupName.trim()) {
+            setInviteError('Please enter the new startup name before generating the invite link.');
+            return;
+          }
+          newStartupPayload = {
+            name: inviteNewStartupName.trim(),
+            tagline: `${inviteNewStartupName.trim()} — CampusX Builder Venture`,
+            industry: inviteNewStartupIndustry.trim() || 'Technology',
+            problemStatement: '',
+            stageIndex: inviteNewStartupStage,
+            founderName: inviteAssignedName.trim() || undefined,
+          };
+          resolvedVentureName = inviteNewStartupName.trim();
+        } else if (inviteVentureId === '__founder_creates__') {
+          resolvedVentureId = null;
+          resolvedVentureName = 'New Startup (Founder creates on sign-in)';
+        } else {
+          const selectedV = portfolioVentures.find((v) => v.id === inviteVentureId);
+          resolvedVentureId = selectedV?.id ?? null;
+          resolvedVentureName = selectedV?.name ?? 'Assigned Venture';
+        }
+      }
+
       const url = await onCreateInvitation({
         role: inviteRole,
-        ventureId: inviteRole === 'founder' ? inviteVentureId : null,
-        ventureName: inviteRole === 'founder' ? (selectedV?.name ?? 'Assigned Venture') : null,
+        ventureId: resolvedVentureId,
+        ventureName: resolvedVentureName,
         targetEmail: inviteTargetEmail.trim() || undefined,
         assignedName: inviteAssignedName.trim() || undefined,
+        newStartup: newStartupPayload,
       });
+      if (newStartupPayload) {
+        setInviteNewStartupName('');
+      }
       setGeneratedInviteUrl(url);
+      setGeneratedInviteContext(
+        inviteRole === 'founder'
+          ? resolvedVentureName || 'Student / Founder'
+          : `${inviteRole.toUpperCase()} — Cohort Scope`
+      );
     } catch (err) {
       setInviteError(err instanceof Error ? err.message : 'Could not generate invitation link.');
     }
@@ -891,11 +1026,25 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
                         onChange={(e) => setInviteVentureId(e.target.value)}
                         className="w-full rounded-lg border border-[#EAE4F7] bg-[#FAF8FF] px-3 py-1.5 text-xs font-semibold text-[#16132B] outline-none focus:border-[#6D28D9]"
                       >
-                        {portfolioVentures.map((v) => (
-                          <option key={v.id} value={v.id}>
-                            {v.name} ({v.founderName || 'Founder'})
+                        <optgroup label="Yet to be created">
+                          {onCreateStartup && (
+                            <option value="__create_now__">
+                              + Create new startup now &amp; link invite
+                            </option>
+                          )}
+                          <option value="__founder_creates__">
+                            + New startup — founder creates on sign-in
                           </option>
-                        ))}
+                        </optgroup>
+                        {portfolioVentures.length > 0 && (
+                          <optgroup label={`Existing startups (${portfolioVentures.length})`}>
+                            {portfolioVentures.map((v) => (
+                              <option key={v.id} value={v.id}>
+                                {v.name} ({v.founderName || 'Founder'})
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
                       </select>
                     </div>
                   ) : (
@@ -942,16 +1091,67 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
                         disabled={isBusy}
                         className="rounded-lg bg-[#6D28D9] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#5B21B6] transition-colors shrink-0"
                       >
-                        Generate Link
+                        {inviteRole === 'founder' && inviteVentureId === '__create_now__'
+                          ? 'Create & Generate'
+                          : 'Generate Link'}
                       </button>
                     </div>
                   </div>
+
+                  {/* Inline New Startup fields when creating a startup right inside the invite flow */}
+                  {inviteRole === 'founder' && inviteVentureId === '__create_now__' && (
+                    <div className="sm:col-span-4 grid grid-cols-1 gap-3 sm:grid-cols-3 rounded-xl border border-[#DDD6FE] bg-[#FAF8FF] p-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#5B21B6] mb-1">
+                          New Startup Name *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={inviteNewStartupName}
+                          onChange={(e) => setInviteNewStartupName(e.target.value)}
+                          placeholder="e.g. SolarMesh Labs"
+                          className="w-full rounded-lg border border-[#DDD6FE] bg-white px-3 py-1.5 text-xs text-[#16132B] outline-none focus:border-[#6D28D9]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#5B21B6] mb-1">
+                          Industry
+                        </label>
+                        <input
+                          type="text"
+                          value={inviteNewStartupIndustry}
+                          onChange={(e) => setInviteNewStartupIndustry(e.target.value)}
+                          placeholder="e.g. ClimateTech, EdTech, SaaS"
+                          className="w-full rounded-lg border border-[#DDD6FE] bg-white px-3 py-1.5 text-xs text-[#16132B] outline-none focus:border-[#6D28D9]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#5B21B6] mb-1">
+                          Starting Stage
+                        </label>
+                        <select
+                          value={inviteNewStartupStage}
+                          onChange={(e) =>
+                            setInviteNewStartupStage(Number(e.target.value) as VentureStageIndex)
+                          }
+                          className="w-full rounded-lg border border-[#DDD6FE] bg-white px-3 py-1.5 text-xs font-semibold text-[#16132B] outline-none focus:border-[#6D28D9]"
+                        >
+                          <option value={1}>Stage 1: Idea &amp; Discovery</option>
+                          <option value={2}>Stage 2: Seed Stage</option>
+                          <option value={3}>Stage 3: Series A / Early Growth</option>
+                        </select>
+                      </div>
+                    </div>
+                  )}
                 </form>
 
                 {/* Generated Link Display */}
                 {generatedInviteUrl && (
                   <div className="mt-4 rounded-xl border border-purple-200 bg-purple-50/70 p-3.5 space-y-2">
-                    <p className="text-xs font-bold text-[#5B21B6]">Magic Join Link Ready to Send:</p>
+                    <p className="text-xs font-bold text-[#5B21B6]">
+                      Magic Join Link Ready to Send{generatedInviteContext ? ` — ${generatedInviteContext}` : ''}:
+                    </p>
                     <div className="flex items-center gap-2">
                       <input
                         type="text"
@@ -1507,8 +1707,104 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
                       Reset
                     </button>
                   )}
+                  {onCreateStartup && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowNewStartupForm((prev) => !prev);
+                        setNewStartupError(null);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#5B21B6] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#4C1D95] transition-colors"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>New Startup</span>
+                    </button>
+                  )}
                 </div>
               </div>
+
+              {showNewStartupForm && onCreateStartup && (
+                <form
+                  onSubmit={(e) => void handleCreateStartupFromAdmin(e, false)}
+                  className="rounded-2xl border border-[#DDD6FE] bg-white p-4 shadow-2xs space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-bold text-[#16132B]">
+                      Register a New Startup in Cohort
+                    </h4>
+                    <button
+                      type="button"
+                      onClick={() => setShowNewStartupForm(false)}
+                      className="text-xs font-semibold text-[#6B6687] hover:text-[#16132B]"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                    <input
+                      type="text"
+                      required
+                      value={newStartupName}
+                      onChange={(e) => setNewStartupName(e.target.value)}
+                      placeholder="Startup Name *"
+                      className="rounded-lg border border-[#EAE4F7] bg-[#FAF8FF] px-3 py-1.5 text-xs text-[#16132B] outline-none focus:border-[#6D28D9]"
+                    />
+                    <input
+                      type="text"
+                      value={newStartupFounderName}
+                      onChange={(e) => setNewStartupFounderName(e.target.value)}
+                      placeholder="Lead Founder Name"
+                      className="rounded-lg border border-[#EAE4F7] bg-[#FAF8FF] px-3 py-1.5 text-xs text-[#16132B] outline-none focus:border-[#6D28D9]"
+                    />
+                    <input
+                      type="text"
+                      value={newStartupIndustry}
+                      onChange={(e) => setNewStartupIndustry(e.target.value)}
+                      placeholder="Industry (e.g. AgriTech)"
+                      className="rounded-lg border border-[#EAE4F7] bg-[#FAF8FF] px-3 py-1.5 text-xs text-[#16132B] outline-none focus:border-[#6D28D9]"
+                    />
+                    <select
+                      value={newStartupStage}
+                      onChange={(e) =>
+                        setNewStartupStage(Number(e.target.value) as VentureStageIndex)
+                      }
+                      className="rounded-lg border border-[#EAE4F7] bg-[#FAF8FF] px-3 py-1.5 text-xs font-semibold text-[#16132B] outline-none focus:border-[#6D28D9]"
+                    >
+                      <option value={1}>Stage 1: Idea &amp; Discovery</option>
+                      <option value={2}>Stage 2: Seed Stage</option>
+                      <option value={3}>Stage 3: Series A / Early Growth</option>
+                    </select>
+                    <input
+                      type="text"
+                      value={newStartupTagline}
+                      onChange={(e) => setNewStartupTagline(e.target.value)}
+                      placeholder="Short one-line pitch"
+                      className="rounded-lg border border-[#EAE4F7] bg-[#FAF8FF] px-3 py-1.5 text-xs text-[#16132B] outline-none focus:border-[#6D28D9]"
+                    />
+                  </div>
+                  {newStartupError && (
+                    <p className="text-xs font-medium text-rose-700">{newStartupError}</p>
+                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="submit"
+                      disabled={isCreatingStartup || isBusy}
+                      className="rounded-lg bg-[#5B21B6] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#4C1D95] disabled:opacity-60"
+                    >
+                      {isCreatingStartup ? 'Creating...' : 'Create Startup'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isCreatingStartup || isBusy}
+                      onClick={(e) => void handleCreateStartupFromAdmin(e, true)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#DDD6FE] bg-[#FAF8FF] px-3.5 py-1.5 text-xs font-semibold text-[#5B21B6] hover:bg-[#EDE9FE] disabled:opacity-60"
+                    >
+                      <Link2 className="h-3.5 w-3.5" />
+                      <span>Create &amp; Generate Invite Link</span>
+                    </button>
+                  </div>
+                </form>
+              )}
 
               {/* Startup Cards / Grid */}
               <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
@@ -1601,6 +1897,21 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
                           {vTasks.length} tasks · {vCheckIns.length} check-ins
                         </span>
                         <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setInviteRole('founder');
+                              setInviteVentureId(v.id);
+                              setInviteAssignedName(v.founderName || '');
+                              setGeneratedInviteUrl(null);
+                              setActiveTab('invites');
+                            }}
+                            title="Generate Magic Join Link for this startup"
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#FAF8FF] border border-[#DDD6FE] px-2 py-1 text-xs font-semibold text-[#5B21B6] hover:bg-[#EDE9FE] transition-colors"
+                          >
+                            <Link2 className="h-3 w-3" />
+                            <span>Invite</span>
+                          </button>
                           {onUpdateVentureDetails && (
                             <button
                               type="button"

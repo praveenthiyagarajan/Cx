@@ -1742,6 +1742,8 @@ export async function createVentureRecord(
     industry: string;
     problemStatement: string;
     stageIndex: VentureStageIndex;
+    founderName?: string;
+    keepActiveVenture?: boolean;
   }
 ): Promise<WorkspaceState> {
   if (!current.founder) return current;
@@ -1749,13 +1751,20 @@ export async function createVentureRecord(
   const now = isoNow();
   const ventureId = makeSafeId('venture');
   const stageCfg = getStageByIndex(input.stageIndex);
+  const cleanName = sanitizeText(input.name, BLUEPRINT_LIMITS.NAME_MAX) || 'Untitled Startup';
+  const cleanTagline =
+    sanitizeText(input.tagline, BLUEPRINT_LIMITS.TAGLINE_MAX) ||
+    `${cleanName} — CampusX Builder Venture`;
+  const cleanFounderName =
+    sanitizeText(input.founderName || current.founder.name, BLUEPRINT_LIMITS.NAME_MAX) ||
+    current.founder.name;
 
   const venture: Venture = {
     id: ventureId,
     ownerId: uid,
-    founderName: current.founder.name,
-    name: sanitizeText(input.name, BLUEPRINT_LIMITS.NAME_MAX),
-    tagline: sanitizeText(input.tagline, BLUEPRINT_LIMITS.TAGLINE_MAX),
+    founderName: cleanFounderName,
+    name: cleanName,
+    tagline: cleanTagline,
     industry: sanitizeText(input.industry, BLUEPRINT_LIMITS.INDUSTRY_MAX) || 'Technology',
     problemStatement: sanitizeMultilineText(input.problemStatement, BLUEPRINT_LIMITS.PROBLEM_MAX),
     stageIndex: input.stageIndex,
@@ -1829,15 +1838,17 @@ export async function createVentureRecord(
         ventureId,
         userId: uid,
         founderId: current.founder.id,
-        memberName: current.founder.name,
+        memberName: cleanFounderName,
         role: 'lead_founder',
         status: 'active',
         createdAt: serverTimestamp(),
       });
-      await updateDoc(doc(db, 'founders', current.founder.id), {
-        activeVentureId: ventureId,
-        updatedAt: serverTimestamp(),
-      });
+      if (!input.keepActiveVenture) {
+        await updateDoc(doc(db, 'founders', current.founder.id), {
+          activeVentureId: ventureId,
+          updatedAt: serverTimestamp(),
+        });
+      }
       await Promise.all([
         ...newMilestones.map((ms) =>
           setDoc(doc(db, 'milestones', ms.id), {
@@ -1866,9 +1877,14 @@ export async function createVentureRecord(
 
   const nextState: WorkspaceState = {
     ...current,
-    founder: { ...current.founder, activeVentureId: ventureId, updatedAt: now },
+    founder: input.keepActiveVenture
+      ? current.founder
+      : { ...current.founder, activeVentureId: ventureId, updatedAt: now },
     ventures: [venture, ...current.ventures],
-    activeVenture: venture,
+    portfolioVentures: input.keepActiveVenture
+      ? [venture, ...current.portfolioVentures.filter((v) => v.id !== ventureId)]
+      : current.portfolioVentures,
+    activeVenture: input.keepActiveVenture ? current.activeVenture : venture,
     milestones: [...newMilestones, ...current.milestones],
     memberships: [
       {
@@ -1876,7 +1892,7 @@ export async function createVentureRecord(
         ventureId,
         userId: uid,
         founderId: current.founder.id,
-        memberName: current.founder.name,
+        memberName: cleanFounderName,
         role: 'lead_founder',
         status: 'active',
         createdAt: now,
@@ -5043,31 +5059,64 @@ export async function claimInvitation(
 
   if (mode === 'firebase' && !targetInv) {
     try {
-      const q = query(collection(db, 'invitations'), where('token', '==', tokenOrId));
-      const snap = await getDocs(q);
-      if (!snap.empty) {
-        const d = snap.docs[0].data();
-        targetInv = {
-          id: snap.docs[0].id,
-          token: String(d.token ?? ''),
-          role: (d.role as ActiveWorkspaceRole) ?? 'founder',
-          ventureId: d.ventureId ? String(d.ventureId) : null,
-          ventureName: d.ventureName ? String(d.ventureName) : null,
-          targetEmail: d.targetEmail ? String(d.targetEmail) : null,
-          assignedName: d.assignedName ? String(d.assignedName) : '',
-          createdByUserId: String(d.createdByUserId ?? ''),
-          createdByRole: (d.createdByRole as ActiveWorkspaceRole) ?? 'facilitator',
-          createdByName: String(d.createdByName ?? 'Admin'),
-          status: (d.status as 'pending' | 'claimed' | 'revoked') ?? 'pending',
-          claimedByUserId: d.claimedByUserId ? String(d.claimedByUserId) : null,
-          claimedByEmail: d.claimedByEmail ? String(d.claimedByEmail) : null,
-          claimedAt: d.claimedAt ? toIsoString(d.claimedAt) : null,
-          createdAt: toIsoString(d.createdAt),
-          updatedAt: toIsoString(d.updatedAt),
-        };
+      const directSnap = await getDoc(doc(db, 'invitations', tokenOrId));
+      if (directSnap.exists()) {
+        const d = directSnap.data();
+        if (d.status === 'pending') {
+          targetInv = {
+            id: directSnap.id,
+            token: String(d.token ?? directSnap.id),
+            role: (d.role as ActiveWorkspaceRole) ?? 'founder',
+            ventureId: d.ventureId ? String(d.ventureId) : null,
+            ventureName: d.ventureName ? String(d.ventureName) : null,
+            targetEmail: d.targetEmail ? String(d.targetEmail) : null,
+            assignedName: d.assignedName ? String(d.assignedName) : '',
+            createdByUserId: String(d.createdByUserId ?? ''),
+            createdByRole: (d.createdByRole as ActiveWorkspaceRole) ?? 'facilitator',
+            createdByName: String(d.createdByName ?? 'Admin'),
+            status: 'pending',
+            claimedByUserId: d.claimedByUserId ? String(d.claimedByUserId) : null,
+            claimedByEmail: d.claimedByEmail ? String(d.claimedByEmail) : null,
+            claimedAt: d.claimedAt ? toIsoString(d.claimedAt) : null,
+            createdAt: toIsoString(d.createdAt),
+            updatedAt: toIsoString(d.updatedAt),
+          };
+        }
       }
     } catch {
-      // ignore
+      // fall through to query fallback for staff/admins
+    }
+
+    if (!targetInv) {
+      try {
+        const q = query(collection(db, 'invitations'), where('token', '==', tokenOrId));
+        const snap = await getDocs(q);
+        if (!snap.empty) {
+          const d = snap.docs[0].data();
+          if (d.status === 'pending') {
+            targetInv = {
+              id: snap.docs[0].id,
+              token: String(d.token ?? ''),
+              role: (d.role as ActiveWorkspaceRole) ?? 'founder',
+              ventureId: d.ventureId ? String(d.ventureId) : null,
+              ventureName: d.ventureName ? String(d.ventureName) : null,
+              targetEmail: d.targetEmail ? String(d.targetEmail) : null,
+              assignedName: d.assignedName ? String(d.assignedName) : '',
+              createdByUserId: String(d.createdByUserId ?? ''),
+              createdByRole: (d.createdByRole as ActiveWorkspaceRole) ?? 'facilitator',
+              createdByName: String(d.createdByName ?? 'Admin'),
+              status: 'pending',
+              claimedByUserId: d.claimedByUserId ? String(d.claimedByUserId) : null,
+              claimedByEmail: d.claimedByEmail ? String(d.claimedByEmail) : null,
+              claimedAt: d.claimedAt ? toIsoString(d.claimedAt) : null,
+              createdAt: toIsoString(d.createdAt),
+              updatedAt: toIsoString(d.updatedAt),
+            };
+          }
+        }
+      } catch {
+        // ignore
+      }
     }
   }
 
